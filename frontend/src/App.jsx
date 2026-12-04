@@ -23,8 +23,35 @@ import {
   HelpCircle, Volume2, Mic, MicOff,
   Languages, CheckCircle2, RotateCcw,
   MessageCircle, Accessibility, Send, Home,
-  AlertTriangle, ArrowLeft, ShieldCheck, RefreshCw
+  AlertTriangle, ArrowLeft, ShieldCheck, RefreshCw,
+  Eye, Ear, MessageSquare, Hand
 } from "lucide-react";
+
+const PATIENT_SESSION_STORAGE_KEY = "swarsetu-patient-session";
+
+function loadStoredPatientSession() {
+  try {
+    const raw = sessionStorage.getItem(PATIENT_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      typeof parsed.sessionId === "string" &&
+      typeof parsed.sessionToken === "string" &&
+      parsed.sessionId &&
+      parsed.sessionToken
+    ) {
+      return {
+        sessionId: parsed.sessionId,
+        sessionToken: parsed.sessionToken,
+        messageId: typeof parsed.messageId === "string" ? parsed.messageId : ""
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 const POLL_INTERVAL_MS = 2500;
 
@@ -114,15 +141,23 @@ function PatientApp({ onStaffLoginClick }) {
   const [sessionRequests, setSessionRequests] = useState([]);
   const [listening, setListening] = useState(false);
   const [listeningCommand, setListeningCommand] = useState(false);
+  const [processingVoice, setProcessingVoice] = useState(false);
+  const [voiceRestartNonce, setVoiceRestartNonce] = useState(0);
+  const [startupGreetingSettled, setStartupGreetingSettled] = useState(() => {
+    if (hearingMode) return true;
+    if (!onboardingCompleted) return false;
+    return !audioAssistance;
+  });
+  const [micGestureRequired, setMicGestureRequired] = useState(false);
   const [voiceFeedback, setVoiceFeedback] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState("");
   const [lastFailedAction, setLastFailedAction] = useState(null);
   const [announcement, setAnnouncement] = useState("");
-  const [sessionId, setSessionId] = useState("");
-  const [sessionToken, setSessionToken] = useState("");
-  const [messageId, setMessageId] = useState("");
+  const [sessionId, setSessionId] = useState(() => loadStoredPatientSession()?.sessionId || "");
+  const [sessionToken, setSessionToken] = useState(() => loadStoredPatientSession()?.sessionToken || "");
+  const [messageId, setMessageId] = useState(() => loadStoredPatientSession()?.messageId || "");
   const [showA11yPanel, setShowA11yPanel] = useState(false);
 
   const attemptedGreetingRef = useRef(false);
@@ -130,6 +165,7 @@ function PatientApp({ onStaffLoginClick }) {
   const lastShownResponseIdRef = useRef("");
   const prevPollStatusRef = useRef("");
   const autoListenStageRef = useRef("");
+  const autoRestartCountRef = useRef(0);
   const recognitionRef = useRef(null);
   const hasNavigatedRef = useRef(false);
   const prevScreenRef = useRef("home");
@@ -204,12 +240,17 @@ function PatientApp({ onStaffLoginClick }) {
       return speak(t.waiting, { onBlocked });
     }
 
-    return speak(`${t.welcome}. ${t.choose}`, { onBlocked });
+    const homeGreeting =
+      motorMode || voiceControls
+        ? `${t.voiceAskHowToHelp} ${t.choose}`
+        : `${t.welcome}. ${t.choose}`;
+    return speak(homeGreeting, { onBlocked });
   }, [
     announce,
     clearAudioBlocked,
     hearingMode,
     language,
+    motorMode,
     onboardingCompleted,
     pendingMessage,
     response,
@@ -221,8 +262,10 @@ function PatientApp({ onStaffLoginClick }) {
     t.heardConfirmFormat,
     t.onboardingChoicesCue,
     t.onboardingQuestion,
+    t.voiceAskHowToHelp,
     t.waiting,
-    t.welcome
+    t.welcome,
+    voiceControls
   ]);
 
   const readAllCategoriesAloud = useCallback(() => {
@@ -236,32 +279,128 @@ function PatientApp({ onStaffLoginClick }) {
     }
   }, [announce, hearingMode, speak, t]);
 
-  // Attempt spoken startup greeting once on first visit or returning voice-first visit
+  // Persist active patient session across page reloads in current browser tab
   useEffect(() => {
-    if (
-      screen !== "home" ||
-      attemptedGreetingRef.current ||
-      !speechSupported ||
-      !voiceAvailableForLanguage ||
-      hearingMode
-    ) {
-      return;
+    try {
+      if (sessionId && sessionToken) {
+        sessionStorage.setItem(
+          PATIENT_SESSION_STORAGE_KEY,
+          JSON.stringify({ sessionId, sessionToken, messageId })
+        );
+      }
+    } catch {
+      // Non-critical sessionStorage error
+    }
+  }, [sessionId, sessionToken, messageId]);
+
+  // Resume active request tracking if a waiting request existed before page refresh
+  useEffect(() => {
+    const stored = loadStoredPatientSession();
+    if (!stored?.sessionId || !stored?.sessionToken) {
+      return undefined;
     }
 
-    if (!onboardingCompleted) {
-      attemptedGreetingRef.current = true;
-      speak(`${t.onboardingQuestion} ${t.onboardingChoicesCue}`, {
-        onBlocked: () => announce(t.audioBlockedNotice)
+    const controller = new AbortController();
+    fetchSessionRequests(stored.sessionId, stored.sessionToken, {
+      signal: controller.signal
+    })
+      .then((requests) => {
+        setSessionRequests(requests);
+        if (!stored.messageId) return;
+        const activeReq = requests.find((item) => item.id === stored.messageId);
+        if (activeReq && activeReq.status !== "completed") {
+          setSubmittedMessage(activeReq.message);
+          setStatus(activeReq.status);
+          prevPollStatusRef.current = activeReq.status;
+          setScreen("waiting");
+        }
+      })
+      .catch(() => {
+        // Ignore stale or invalid stored sessions cleanly.
       });
-      return;
+
+    return () => controller.abort();
+  }, []);
+
+  // Attempt spoken startup greeting once on first visit or returning voice-first visit (StrictMode-safe)
+  useEffect(() => {
+    const needsStartupSpeech =
+      screen === "home" &&
+      !hearingMode &&
+      (!onboardingCompleted || audioAssistance);
+
+    if (!needsStartupSpeech) {
+      setStartupGreetingSettled(true);
+      return undefined;
     }
 
-    if (audioAssistance) {
-      attemptedGreetingRef.current = true;
-      speak(`${t.welcome}. ${t.choose}`, {
-        onBlocked: () => announce(t.audioBlockedNotice)
-      });
+    if (attemptedGreetingRef.current) {
+      return undefined;
     }
+
+    console.info("[SwarSetu Voice] Startup greeting check:", {
+      screen,
+      onboardingCompleted,
+      audioAssistance,
+      hearingMode,
+      speechSupported,
+      voiceAvailableForLanguage
+    });
+
+    if (!speechSupported) {
+      attemptedGreetingRef.current = true;
+      setStartupGreetingSettled(true);
+      return undefined;
+    }
+
+    const runGreeting = () => {
+      attemptedGreetingRef.current = true;
+      const settle = (reason) => {
+        console.info("[SwarSetu Voice] Startup greeting settled:", reason);
+        setStartupGreetingSettled(true);
+      };
+
+      if (!onboardingCompleted) {
+        const queued = speak(`${t.onboardingQuestion} ${t.onboardingChoicesCue}`, {
+          onEnd: () => settle("onboarding-onend"),
+          onBlocked: () => {
+            announce(t.audioBlockedNotice);
+            settle("onboarding-blocked");
+          },
+          onError: (err) => settle(`onboarding-error:${err}`)
+        });
+        if (!queued) settle("onboarding-not-queued");
+        return;
+      }
+
+      const returningPrompt =
+        motorMode || voiceControls
+          ? `${t.voiceAskHowToHelp} ${t.voiceCommandHelp}`
+          : `${t.welcome}. ${t.choose}`;
+      const queued = speak(returningPrompt, {
+        onEnd: () => settle("welcome-onend"),
+        onBlocked: () => {
+          announce(t.audioBlockedNotice);
+          settle("welcome-blocked");
+        },
+        onError: (err) => settle(`welcome-error:${err}`)
+      });
+      if (!queued) settle("welcome-not-queued");
+    };
+
+    if (voiceAvailableForLanguage) {
+      const timer = setTimeout(runGreeting, 60);
+      return () => clearTimeout(timer);
+    }
+
+    // Voices load asynchronously on Microsoft Edge; wait briefly before settling without blocking mic startup
+    const fallbackTimer = setTimeout(() => {
+      console.warn("[SwarSetu Voice] Timed out waiting for TTS voices; settling startup greeting");
+      attemptedGreetingRef.current = true;
+      setStartupGreetingSettled(true);
+    }, 1000);
+
+    return () => clearTimeout(fallbackTimer);
   }, [
     announce,
     audioAssistance,
@@ -274,7 +413,11 @@ function PatientApp({ onStaffLoginClick }) {
     t.choose,
     t.onboardingChoicesCue,
     t.onboardingQuestion,
+    t.voiceAskHowToHelp,
+    t.voiceCommandHelp,
     t.welcome,
+    motorMode,
+    voiceControls,
     voiceAvailableForLanguage
   ]);
 
@@ -311,7 +454,21 @@ function PatientApp({ onStaffLoginClick }) {
     const SpeechRecognition =
       window.SpeechRecognition || window.webkitSpeechRecognition;
 
+    const recognitionLang =
+      language === "hi" ? "hi-IN" :
+      language === "kn" ? "kn-IN" : "en-IN";
+
+    console.info("[SwarSetu Voice] startSpeechRecognition requested:", {
+      isAutoStart: Boolean(options.isAutoStart),
+      skipCue: Boolean(options.skipCue),
+      micPermissionState,
+      audioBlocked,
+      speechRecognitionSupported,
+      lang: recognitionLang
+    });
+
     if (!SpeechRecognition) {
+      console.warn("[SwarSetu Voice] SpeechRecognition constructor missing");
       setError(t.micUnavailableExplanation);
       announce(t.micUnavailableExplanation);
       if (audioAssistance && !hearingMode) {
@@ -321,6 +478,7 @@ function PatientApp({ onStaffLoginClick }) {
     }
 
     if (micPermissionState === "denied") {
+      console.warn("[SwarSetu Voice] Blocked start: micPermissionState=denied");
       setError(t.micDeniedExplanation);
       setVoiceFeedback(t.micDeniedExplanation);
       announce(t.micDeniedExplanation);
@@ -331,6 +489,7 @@ function PatientApp({ onStaffLoginClick }) {
     }
 
     if (micPermissionState === "unavailable") {
+      console.warn("[SwarSetu Voice] Blocked start: micPermissionState=unavailable");
       setError(t.micUnavailableExplanation);
       announce(t.micUnavailableExplanation);
       if (audioAssistance && !hearingMode) {
@@ -344,19 +503,20 @@ function PatientApp({ onStaffLoginClick }) {
     const beginRecognition = () => {
       const recognition = new SpeechRecognition();
       recognitionRef.current = recognition;
-      recognition.lang =
-        language === "hi" ? "hi-IN" :
-        language === "kn" ? "kn-IN" : "en-IN";
+      recognition.lang = recognitionLang;
       recognition.continuous = false;
       recognition.interimResults = false;
 
       recognition.onstart = () => {
+        console.info("[SwarSetu Voice] recognition.onstart fired");
+        setMicGestureRequired(false);
         setActiveFlag(true);
         setError("");
         announce(t.listeningPrompt);
       };
 
       recognition.onend = () => {
+        console.info("[SwarSetu Voice] recognition.onend fired");
         if (recognitionRef.current === recognition) {
           recognitionRef.current = null;
         }
@@ -369,8 +529,26 @@ function PatientApp({ onStaffLoginClick }) {
         }
         setActiveFlag(false);
         const code = event?.error || "";
+        console.warn("[SwarSetu Voice] recognition.onerror fired:", {
+          code,
+          isAutoStart: Boolean(options.isAutoStart),
+          micPermissionState
+        });
 
         if (code === "aborted") return;
+
+        if (
+          (code === "not-allowed" || code === "service-not-allowed") &&
+          micPermissionState === "granted"
+        ) {
+          setMicGestureRequired(true);
+          setVoiceFeedback(t.micGestureRequiredNotice);
+          announce(t.micGestureRequiredNotice);
+          if (audioAssistance && !hearingMode && !audioBlocked) {
+            speak(t.micGestureRequiredNotice);
+          }
+          return;
+        }
 
         let msg = t.speechRecGenericError;
         if (code === "not-allowed" || code === "service-not-allowed") {
@@ -383,36 +561,68 @@ function PatientApp({ onStaffLoginClick }) {
           msg = t.speechRecNetworkError;
         }
 
+        if (options.isAutoStart && code === "no-speech") {
+          setVoiceFeedback(msg);
+          announce(msg);
+          if (
+            (motorMode || (audioAssistance && voiceControls)) &&
+            !speechMode &&
+            micPermissionState === "granted" &&
+            autoRestartCountRef.current < 2
+          ) {
+            autoRestartCountRef.current += 1;
+            autoListenStageRef.current = "";
+            setVoiceRestartNonce((n) => n + 1);
+          }
+          return;
+        }
+
         setError(msg);
         setVoiceFeedback(msg);
         announce(msg);
-        if (audioAssistance && !hearingMode) {
+        if (audioAssistance && !hearingMode && !audioBlocked) {
           speak(msg);
         }
       };
 
       recognition.onresult = (event) => {
         const transcript = event.results?.[0]?.[0]?.transcript?.trim() || "";
+        console.info("[SwarSetu Voice] recognition.onresult:", transcript);
         if (transcript) {
-          onTranscript(transcript);
+          autoRestartCountRef.current = 0;
+          setProcessingVoice(true);
+          try {
+            onTranscript(transcript);
+          } finally {
+            setProcessingVoice(false);
+          }
         }
       };
 
       try {
+        console.info("[SwarSetu Voice] Calling recognition.start()", { lang: recognitionLang });
         recognition.start();
-      } catch {
+      } catch (err) {
+        console.warn("[SwarSetu Voice] recognition.start() threw synchronously:", err);
         recognitionRef.current = null;
         setActiveFlag(false);
-        setError(t.micPromptExplanation);
-        announce(t.micPromptExplanation);
-        if (audioAssistance && !hearingMode) {
-          speak(t.micPromptExplanation);
+        if (micPermissionState === "granted") {
+          setMicGestureRequired(true);
+          setVoiceFeedback(t.micGestureRequiredNotice);
+          announce(t.micGestureRequiredNotice);
+        } else {
+          setError(t.micPromptExplanation);
+          announce(t.micPromptExplanation);
+          if (audioAssistance && !hearingMode && !audioBlocked) {
+            speak(t.micPromptExplanation);
+          }
         }
       }
     };
 
     const shouldSpeakListeningCue =
       !options.skipCue &&
+      !audioBlocked &&
       audioAssistance &&
       !hearingMode &&
       speechSupported &&
@@ -420,18 +630,19 @@ function PatientApp({ onStaffLoginClick }) {
 
     if (shouldSpeakListeningCue) {
       let launched = false;
-      const launchOnce = () => {
+      const launchOnce = (triggerSource) => {
         if (launched) return;
         launched = true;
+        console.info("[SwarSetu Voice] Launching recognition after TTS cue:", triggerSource);
         beginRecognition();
       };
       const startedSpeech = speak(t.listeningPrompt, {
-        onEnd: launchOnce,
-        onBlocked: launchOnce,
-        onError: launchOnce
+        onEnd: () => launchOnce("onEnd"),
+        onBlocked: (reason) => launchOnce(`onBlocked:${reason}`),
+        onError: (err) => launchOnce(`onError:${err}`)
       });
       if (!startedSpeech) {
-        launchOnce();
+        launchOnce("speak-returned-false");
       }
     } else {
       beginRecognition();
@@ -439,6 +650,10 @@ function PatientApp({ onStaffLoginClick }) {
   }
 
   const activateMicrophoneFlow = useCallback(async () => {
+    if (speechMode) {
+      announce(t.speechActive);
+      return;
+    }
     setMicConsentGiven(true);
 
     if (!speechRecognitionSupported) {
@@ -510,6 +725,8 @@ function PatientApp({ onStaffLoginClick }) {
     t.micDeniedExplanation,
     t.micGrantedFeedback,
     t.micUnavailableExplanation,
+    t.speechActive,
+    speechMode,
     voiceAvailableForLanguage
   ]);
 
@@ -525,29 +742,48 @@ function PatientApp({ onStaffLoginClick }) {
 
   function finishOnboarding(action) {
     hasNavigatedRef.current = true;
+    autoListenStageRef.current = "";
     stopListening();
     setError("");
     setVoiceFeedback("");
-    completeOnboarding({});
+    completeOnboarding(
+      voiceControls && !speechMode ? { micConsentGiven: true } : {}
+    );
 
     if (action === "customize") {
+      setStartupGreetingSettled(true);
       setShowA11yPanel(true);
       announce(t.customizeA11y);
       return;
     }
 
     if (action === "skip") {
+      setStartupGreetingSettled(true);
       clearAudioBlocked();
       stopSpeaking();
       announce(t.skipSetup);
       return;
     }
 
-    announce(t.welcome);
+    announce(t.voiceAskHowToHelp);
     if (audioAssistance && !hearingMode) {
-      speak(`${t.welcome}. ${t.choose}`, {
-        onBlocked: () => announce(t.audioBlockedNotice)
+      const postSetupPrompt =
+        motorMode || voiceControls
+          ? `${t.voiceAskHowToHelp} ${t.voiceCommandHelp}`
+          : `${t.welcome}. ${t.choose}`;
+      const queued = speak(postSetupPrompt, {
+        onEnd: () => setStartupGreetingSettled(true),
+        onBlocked: () => {
+          announce(t.audioBlockedNotice);
+          setStartupGreetingSettled(true);
+        },
+        onError: () => setStartupGreetingSettled(true)
       });
+      if (!queued) {
+        setStartupGreetingSettled(true);
+      }
+    } else {
+      setStartupGreetingSettled(true);
     }
   }
 
@@ -565,18 +801,32 @@ function PatientApp({ onStaffLoginClick }) {
         finishOnboarding("customize");
       } else if (/(skip|छोड़|ಬಿಟ್ಟು)/.test(text)) {
         finishOnboarding("skip");
-      } else if (/(yes|voice|audio|आवाज़|ऑडियो|हाँ|ಧ್ವನಿ|ಆಡಿಯೋ|ಹೌದು)/.test(text)) {
+      } else if (/(vision|blind|low vision|yes|voice|audio|दृष्टि|नेत्रहीन|आवाज़|ऑडियो|हाँ|ದೃಷ್ಟಿ|ಅಂಧ|ಧ್ವನಿ|ಆಡಿಯೋ|ಹೌದು)/.test(text)) {
         setAudioAssistance(true);
         if (speechRecognitionSupported && !speechMode) {
           setVoiceControls(true);
         }
         announce(t.optVoiceTitle);
-        finishOnboarding("continue");
-      } else if (/(no|visual|picture|दृश्य|नहीं|ತೋರಿಸು|ದೃಶ್ಯ|ಇಲ್ಲ)/.test(text)) {
+        if (/(yes|हाँ|ಹೌದು)/.test(text)) {
+          finishOnboarding("continue");
+        }
+      } else if (/(hearing|deaf|visual|no|श्रवण|बधिर|दृश्य|नहीं|ಶ್ರವಣ|ದೃಶ್ಯ|ಇಲ್ಲ)/.test(text)) {
         setHearingMode(true);
-        setAudioAssistance(false);
-        announce(t.optVisualTitle);
-        finishOnboarding("continue");
+        if (/(no|नहीं|ಇಲ್ಲ)/.test(text)) {
+          setAudioAssistance(false);
+          finishOnboarding("continue");
+        } else {
+          stopSpeaking();
+          announce(t.optVisualTitle);
+        }
+      } else if (/(speech|cannot speak|non-speaking|वाक्|बोल नहीं|ಮಾತಿನ|ಮಾತನಾಡಲು)/.test(text)) {
+        setSpeechMode(true);
+        setVoiceControls(false);
+        stopListening();
+        announce(t.optNonSpeakingTitle);
+      } else if (/(motor|movement|touch|मोटर|स्पर्श|ಮೋಟಾರ್|ಚಲನೆ)/.test(text)) {
+        setMotorMode(true);
+        announce(t.optMotorTitle);
       } else if (/(continue|start|next|जारी|ಮುಂದುವರಿಸಿ)/.test(text)) {
         finishOnboarding("continue");
       } else {
@@ -613,8 +863,12 @@ function PatientApp({ onStaffLoginClick }) {
     }
   }
 
-  function handleVoiceCommand() {
+  function handleVoiceCommand(options = {}) {
     setMicConsentGiven(true);
+    setMicGestureRequired(false);
+    if (!options.isAutoStart) {
+      autoRestartCountRef.current = 0;
+    }
     startSpeechRecognition((transcript) => {
       const text = transcript.toLowerCase();
       setVoiceFeedback(`${t.voiceHeard}: "${transcript}"`);
@@ -625,21 +879,61 @@ function PatientApp({ onStaffLoginClick }) {
         return;
       }
 
+      if (/(repeat instructions|instructions|read again|निर्देश|दोबारा सुना|ಸೂಚನೆ)/.test(text)) {
+        readAllCategoriesAloud();
+        if (motorMode || (audioAssistance && voiceControls)) {
+          autoListenStageRef.current = "";
+          setVoiceRestartNonce((n) => n + 1);
+        }
+        return;
+      }
+
+      if (/(open requests|show requests|categories|options|choices|अनुरोध दिखा|विकल्प|ವಿನಂತಿಗಳನ್ನು ತೋರಿಸ|ಆಯ್ಕೆ)/.test(text)) {
+        hasNavigatedRef.current = true;
+        autoListenStageRef.current = "";
+        setScreen("home");
+        readAllCategoriesAloud();
+        return;
+      }
+
+      if (/(go home|main screen|start over|\bhome\b|मुख्य पृष्ठ|घर|ಮುಖ್ಯ ಪುಟ)/.test(text)) {
+        startNewRequest({ speakPrompt: true });
+        return;
+      }
+
+      if (/(go back|\bback\b|previous|वापस|पीछे|ಹಿಂದೆ)/.test(text)) {
+        if (screen !== "home") {
+          hasNavigatedRef.current = true;
+          autoListenStageRef.current = "";
+          stopSpeaking();
+          setScreen("home");
+          announce(t.voiceAskHowToHelp);
+          if (audioAssistance && !hearingMode) {
+            speak(t.voiceAskHowToHelp);
+          }
+          return;
+        }
+      }
+
       if (screen === "confirm") {
-        if (/(confirm|send|yes|correct|ok|पुष्टि|भेज|हाँ|सही|ಖಚಿತ|ಕಳುಹಿಸ|ಹೌದು|ಸರಿ)/.test(text)) {
+        if (/(confirm|send|yes|yeah|correct|ok|पुष्टि|भेज|हाँ|सही|ಖಚಿತ|ಕಳುಹಿಸ|ಹೌದು|ಸರಿ)/.test(text)) {
           submitRequest(pendingMessage, pendingCategory);
           return;
         }
-        if (/(cancel|back|change|edit|no|रद्द|वापस|बदल|नहीं|ರದ್ದು|ಹಿಂದೆ|ಬದಲ|ಇಲ್ಲ)/.test(text)) {
+        if (/(cancel|change|edit|no|रद्द|बदल|नहीं|ರದ್ದು|ಬದಲ|ಇಲ್ಲ)/.test(text)) {
           hasNavigatedRef.current = true;
           autoListenStageRef.current = "";
+          stopSpeaking();
           setScreen("home");
-          announce(t.welcome);
+          announce(t.voiceAskHowToHelp);
+          if (audioAssistance && !hearingMode) {
+            speak(t.voiceAskHowToHelp);
+          }
           return;
         }
       } else if (screen === "waiting") {
-        if (/(cancel|back|new request|रद्द|वापस|ರದ್ದು|ಹಿಂದೆ)/.test(text)) {
-          startNewRequest();
+        if (/(cancel|new request|रद्द|नया अनुरोध|ರದ್ದು|ಹೊಸ ವಿನಂತಿ)/.test(text)) {
+          startNewRequest({ speakPrompt: true });
           return;
         }
         if (response) {
@@ -656,9 +950,11 @@ function PatientApp({ onStaffLoginClick }) {
               announce(`${t.response}: ${response.message}`);
               speak(response.message, {
                 lang: response.language || language,
-                onEnd: () => {
-                  speak(t.repeatQuestionVoice);
-                }
+                queue: true
+              });
+              speak(t.repeatQuestionVoice, {
+                lang: language,
+                queue: true
               });
             } else {
               submitConfirmation("repeat");
@@ -670,11 +966,14 @@ function PatientApp({ onStaffLoginClick }) {
             return;
           }
         }
-      } else if (screen === "home") {
-        if (/(read|options|categories|choices|विकल्प|ಆಯ್ಕೆ)/.test(text)) {
-          readAllCategoriesAloud();
+      } else if (screen === "complete") {
+        if (/(continue|new request|जारी|नया अनुरोध|ಮುಂದುವರಿಸಿ|ಹೊಸ ವಿನಂತಿ)/.test(text)) {
+          startNewRequest({ speakPrompt: true });
           return;
         }
+      }
+
+      if (screen === "home" || screen === "complete") {
         if (/(commands|what can i say)/.test(text)) {
           announce(t.voiceCommandHelp);
           if (audioAssistance && !hearingMode) speak(t.voiceCommandHelp);
@@ -699,8 +998,13 @@ function PatientApp({ onStaffLoginClick }) {
           return;
         }
 
-        if (/(send|next|confirm|भेज|पुष्टि|ಕಳುಹಿಸ|ಖಚಿತ)/.test(text)) {
-          reviewRequest();
+        if (/(continue|send|next|confirm|जारी|भेज|पुष्टि|ಮುಂದುವರಿಸಿ|ಕಳುಹಿಸ|ಖಚಿತ)/.test(text)) {
+          if (screen === "home" && getSelectedMessage()) {
+            reviewRequest();
+          } else {
+            announce(t.voiceAskHowToHelp);
+            if (audioAssistance && !hearingMode) speak(t.voiceAskHowToHelp);
+          }
           return;
         }
 
@@ -710,12 +1014,22 @@ function PatientApp({ onStaffLoginClick }) {
         return;
       }
 
-      setVoiceFeedback(t.voiceUnrecognized);
-      announce(t.voiceUnrecognized);
+      setVoiceFeedback(`${t.voiceUnrecognized} ${t.voiceRecoveryHint}`);
+      announce(`${t.voiceUnrecognized} ${t.voiceRecoveryHint}`);
       if (audioAssistance && !hearingMode) {
-        speak(t.voiceUnrecognized);
+        speak(t.voiceRecoveryHint);
       }
-    }, setListeningCommand);
+      if (
+        (motorMode || (audioAssistance && voiceControls)) &&
+        !speechMode &&
+        micPermissionState === "granted" &&
+        autoRestartCountRef.current < 2
+      ) {
+        autoRestartCountRef.current += 1;
+        autoListenStageRef.current = "";
+        setVoiceRestartNonce((n) => n + 1);
+      }
+    }, setListeningCommand, options);
   }
 
   function selectRequest(id) {
@@ -845,7 +1159,7 @@ function PatientApp({ onStaffLoginClick }) {
             if (currentReq.status === "in_progress") {
               announce(t.statusInProgressVoice);
               if (audioAssistance && !hearingMode) {
-                speak(t.statusInProgressVoice);
+                speak(t.statusInProgressVoice, { queue: true });
               }
             }
           }
@@ -870,20 +1184,24 @@ function PatientApp({ onStaffLoginClick }) {
             if (responseLang === language) {
               speak(`${t.staffRespondedVoice} ${latest.message}. ${t.repeatQuestionVoice}`, {
                 lang: language,
+                queue: true,
                 onBlocked: () => announce(t.audioBlockedNotice)
               });
             } else {
               speak(t.staffRespondedVoice, {
                 lang: language,
-                onEnd: () => {
-                  speak(latest.message, {
-                    lang: responseLang,
-                    onEnd: () => {
-                      speak(t.repeatQuestionVoice, { lang: language });
-                    }
-                  });
-                },
+                queue: true,
                 onBlocked: () => announce(t.audioBlockedNotice)
+              });
+              speak(latest.message, {
+                lang: responseLang,
+                queue: true,
+                preserveError: true
+              });
+              speak(t.repeatQuestionVoice, {
+                lang: language,
+                queue: true,
+                preserveError: true
               });
             }
           }
@@ -971,9 +1289,10 @@ function PatientApp({ onStaffLoginClick }) {
     }
   }
 
-  function startNewRequest() {
+  function startNewRequest(options = {}) {
     hasNavigatedRef.current = true;
     autoListenStageRef.current = "";
+    autoRestartCountRef.current = 0;
     prevPollStatusRef.current = "";
     stopListening();
     stopSpeaking();
@@ -991,7 +1310,11 @@ function PatientApp({ onStaffLoginClick }) {
     setVoiceFeedback("");
     setMessageId("");
     setScreen("home");
-    announce(t.welcome);
+    const homeAnnounce = options.speakPrompt ? t.voiceAskHowToHelp : t.welcome;
+    announce(homeAnnounce);
+    if (options.speakPrompt && audioAssistance && !hearingMode) {
+      speak(t.voiceAskHowToHelp);
+    }
   }
 
   const shortcutHandlersRef = useRef({});
@@ -999,15 +1322,22 @@ function PatientApp({ onStaffLoginClick }) {
     speakContextualPrompt,
     activateMicrophoneFlow,
     readAllCategoriesAloud,
-    toggleVoiceListening: () => {
+    toggleVoiceListening: (listenOptions = {}) => {
+      if (speechMode) {
+        announce(t.speechActive);
+        return;
+      }
       if (listening || listeningCommand) {
         stopListening();
         return;
       }
+      const nextOptions = micGestureRequired
+        ? { ...listenOptions, skipCue: true }
+        : listenOptions;
       if (!onboardingCompleted) {
         startOnboardingVoice();
       } else {
-        handleVoiceCommand();
+        handleVoiceCommand(nextOptions);
       }
     },
     repeatCurrentContext: () => {
@@ -1058,41 +1388,78 @@ function PatientApp({ onStaffLoginClick }) {
 
   // Intelligent mic activation only with explicit consent, granted browser permission, and compatible modes
   useEffect(() => {
-    const canAutoListen =
-      onboardingCompleted &&
-      voiceControls &&
-      audioAssistance &&
-      micConsentGiven &&
-      micPermissionState === "granted" &&
-      !speechMode &&
-      !hearingMode &&
-      speechRecognitionSupported &&
-      !audioBlocked &&
-      !isSpeaking &&
-      !listening &&
-      !listeningCommand &&
-      !submitting &&
-      !confirming &&
-      !error;
+    const effectiveMicConsent =
+      micConsentGiven ||
+      Boolean(onboardingCompleted && voiceControls && micPermissionState === "granted");
 
-    if (!canAutoListen) return undefined;
+    const greetingReady = screen !== "home" || startupGreetingSettled;
 
     const stageKey =
       screen === "confirm"
         ? `confirm-${pendingKey || pendingMessage}`
         : screen === "waiting" && response
           ? `response-${response.id}`
-          : screen === "home"
-            ? "home-ready"
-            : "";
+          : screen === "waiting" && motorMode
+            ? `waiting-${messageId || "active"}`
+            : screen === "complete" && motorMode
+              ? "complete-ready"
+              : screen === "home"
+                ? "home-ready"
+                : "";
 
-    if (!stageKey || autoListenStageRef.current === stageKey) {
+    const canAutoListen =
+      onboardingCompleted &&
+      voiceControls &&
+      (audioAssistance || motorMode) &&
+      effectiveMicConsent &&
+      micPermissionState === "granted" &&
+      !speechMode &&
+      (audioAssistance ? (!hearingMode || motorMode) : motorMode) &&
+      speechRecognitionSupported &&
+      greetingReady &&
+      !micGestureRequired &&
+      !processingVoice &&
+      !isSpeaking &&
+      !listening &&
+      !listeningCommand &&
+      !submitting &&
+      !confirming;
+
+    console.info("[SwarSetu Voice] Auto-listen check:", {
+      canAutoListen,
+      stageKey,
+      prevStage: autoListenStageRef.current,
+      voiceRestartNonce,
+      onboardingCompleted,
+      voiceControls,
+      audioAssistance,
+      motorMode,
+      micConsentGiven,
+      effectiveMicConsent,
+      micPermissionState,
+      speechMode,
+      hearingMode,
+      speechRecognitionSupported,
+      greetingReady,
+      audioBlocked,
+      micGestureRequired,
+      isSpeaking,
+      processingVoice,
+      listening,
+      listeningCommand
+    });
+
+    if (!canAutoListen || !stageKey || autoListenStageRef.current === stageKey) {
       return undefined;
     }
 
     const timer = setTimeout(() => {
+      console.info("[SwarSetu Voice] Auto-listen timer fired for stage:", stageKey);
       autoListenStageRef.current = stageKey;
-      shortcutHandlersRef.current.toggleVoiceListening?.();
+      shortcutHandlersRef.current.toggleVoiceListening?.({
+        isAutoStart: true,
+        skipCue: audioBlocked || hearingMode
+      });
     }, 180);
 
     return () => clearTimeout(timer);
@@ -1100,22 +1467,27 @@ function PatientApp({ onStaffLoginClick }) {
     audioAssistance,
     audioBlocked,
     confirming,
-    error,
     hearingMode,
     isSpeaking,
     listening,
     listeningCommand,
+    messageId,
     micConsentGiven,
+    micGestureRequired,
     micPermissionState,
+    motorMode,
     onboardingCompleted,
     pendingKey,
     pendingMessage,
+    processingVoice,
     response,
     screen,
     speechMode,
     speechRecognitionSupported,
+    startupGreetingSettled,
     submitting,
-    voiceControls
+    voiceControls,
+    voiceRestartNonce
   ]);
 
   useEffect(() => {
@@ -1278,35 +1650,104 @@ function PatientApp({ onStaffLoginClick }) {
           </section>
         )}
 
+        {micGestureRequired && !speechMode && !hearingMode && (
+          <section
+            className="audio-unlock-banner"
+            role="region"
+            aria-label={t.startListeningButton}
+            aria-live="polite"
+          >
+            <p>{t.micGestureRequiredNotice}</p>
+            <button
+              type="button"
+              className="voice-button"
+              onClick={() => handleVoiceCommand({ skipCue: true })}
+            >
+              <Mic size={19} aria-hidden="true" /> {t.startListeningButton}
+            </button>
+          </section>
+        )}
+
         {(speechMode || hearingMode || voiceControls || motorMode || audioAssistance) && (
           <div className="visual-alert-banner" role="status" aria-live="polite">
             {audioAssistance && hearingMode && <p>{t.deafBlindSupportNote}</p>}
+            {audioAssistance && !hearingMode && !voiceControls && (
+              <p>{translate(language, "accessibility", "audioAssistance")}</p>
+            )}
             {speechMode && <p>{t.speechActive}</p>}
             {hearingMode && <p>{t.hearingActive}</p>}
             {motorMode && <p>{t.motorActive}</p>}
-            {voiceControls && <p>{t.voiceControlsActive}</p>}
+            {voiceControls && !speechMode && <p>{t.voiceControlsActive}</p>}
           </div>
         )}
 
         <section className="shortcuts-bar" aria-label={t.shortcutsHeading}>
           <p className="shortcuts-summary">{t.shortcutsSummary}</p>
-          {(screen === "home" || !onboardingCompleted) && !hearingMode && (
-            <button
-              type="button"
-              className="listen-button"
-              onClick={readAllCategoriesAloud}
-            >
-              <Volume2 size={18} aria-hidden="true" /> {t.readCategoriesButton}
-            </button>
-          )}
+          <div className="shortcuts-actions">
+            {!hearingMode && speechSupported && (
+              <button
+                type="button"
+                className="listen-button"
+                onClick={speakContextualPrompt}
+              >
+                <RotateCcw size={18} aria-hidden="true" /> {t.replayInstructionsButton}
+              </button>
+            )}
+            {(screen === "home" || !onboardingCompleted) && !hearingMode && (
+              <button
+                type="button"
+                className="listen-button"
+                onClick={readAllCategoriesAloud}
+              >
+                <Volume2 size={18} aria-hidden="true" /> {t.readCategoriesButton}
+              </button>
+            )}
+          </div>
         </section>
 
         {voiceControls &&
           !speechMode &&
           (screen === "home" ||
             screen === "confirm" ||
-            (screen === "waiting" && response)) && (
-            <section className="voice-command-bar" aria-label={t.voiceControlsActive}>
+            screen === "waiting" ||
+            screen === "complete") && (
+            <section
+              className={`voice-command-bar ${listeningCommand ? "is-listening" : ""}`}
+              aria-label={t.voiceControlsActive}
+            >
+              <div className="voice-status-header">
+                <span className="voice-status-label">{t.handsFreeStatusLabel}:</span>
+                <span
+                  role="status"
+                  aria-live="polite"
+                  className={`voice-status-pill ${
+                    listening || listeningCommand
+                      ? "listening"
+                      : processingVoice || submitting || confirming
+                        ? "processing"
+                        : isSpeaking && !hearingMode
+                          ? "speaking"
+                          : !speechRecognitionSupported ||
+                              micPermissionState === "denied" ||
+                              micPermissionState === "unavailable"
+                            ? "unavailable"
+                            : "ready"
+                  }`}
+                >
+                  {listening || listeningCommand
+                    ? t.micStateListening
+                    : processingVoice || submitting || confirming
+                      ? t.micStateProcessing
+                      : isSpeaking && !hearingMode
+                        ? t.micStateSpeaking
+                        : !speechRecognitionSupported ||
+                            micPermissionState === "denied" ||
+                            micPermissionState === "unavailable"
+                          ? t.micStateUnavailable
+                          : t.micStateReady}
+                </span>
+              </div>
+
               {speechRecognitionSupported ? (
                 <>
                   {micPermissionState !== "granted" && (
@@ -1316,7 +1757,9 @@ function PatientApp({ onStaffLoginClick }) {
                           ? t.micDeniedExplanation
                           : micPermissionState === "unavailable"
                             ? t.micUnavailableExplanation
-                            : t.micPromptExplanation}
+                            : motorMode
+                              ? t.motorMicPermissionReason
+                              : t.micPromptExplanation}
                       </p>
                       {micPermissionState !== "unavailable" && (
                         <button
@@ -1339,7 +1782,9 @@ function PatientApp({ onStaffLoginClick }) {
                         if (listeningCommand) {
                           stopListening();
                         } else {
-                          handleVoiceCommand();
+                          handleVoiceCommand(
+                            micGestureRequired ? { skipCue: true } : {}
+                          );
                         }
                       }}
                     >
@@ -1349,7 +1794,7 @@ function PatientApp({ onStaffLoginClick }) {
                         <Mic size={20} aria-hidden="true" />
                       )}
                       <span>
-                        {listeningCommand ? t.listening : t.voiceCommandButton}
+                        {listeningCommand ? t.stopListeningButton : t.voiceCommandButton}
                       </span>
                     </button>
 
@@ -1370,7 +1815,7 @@ function PatientApp({ onStaffLoginClick }) {
           )}
 
         {speechError && (
-          <p className="a11y-inline-status" role="status">
+          <p className="a11y-inline-status" role="alert" aria-live="assertive">
             {speechError}
           </p>
         )}
@@ -1413,18 +1858,12 @@ function PatientApp({ onStaffLoginClick }) {
                   speak(`${t.onboardingQuestion} ${t.onboardingChoicesCue}`)
                 }
               >
-                <Volume2 size={19} aria-hidden="true" />{" "}
+                {isSpeaking ? (
+                  <RotateCcw size={18} aria-hidden="true" />
+                ) : (
+                  <Volume2 size={19} aria-hidden="true" />
+                )}{" "}
                 {isSpeaking ? t.replayAudioButton : t.startAudioButton}
-              </button>
-
-              <button
-                type="button"
-                className="listen-button"
-                onClick={() =>
-                  speak(`${t.onboardingQuestion} ${t.onboardingChoicesCue}`)
-                }
-              >
-                <RotateCcw size={18} aria-hidden="true" /> {t.replayAudioButton}
               </button>
 
               {isSpeaking && (
@@ -1504,6 +1943,9 @@ function PatientApp({ onStaffLoginClick }) {
                     }
                   }}
                 />
+                <span className="onboarding-option-icon vision" aria-hidden="true">
+                  <Eye size={22} />
+                </span>
                 <div>
                   <strong>{t.optVoiceTitle}</strong>
                   <span>{t.optVoiceDesc}</span>
@@ -1524,6 +1966,9 @@ function PatientApp({ onStaffLoginClick }) {
                     if (checked) stopSpeaking();
                   }}
                 />
+                <span className="onboarding-option-icon hearing" aria-hidden="true">
+                  <Ear size={22} />
+                </span>
                 <div>
                   <strong>{t.optVisualTitle}</strong>
                   <span>{t.optVisualDesc}</span>
@@ -1534,8 +1979,18 @@ function PatientApp({ onStaffLoginClick }) {
                 <input
                   type="checkbox"
                   checked={speechMode}
-                  onChange={(e) => setSpeechMode(e.target.checked)}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setSpeechMode(checked);
+                    if (checked) {
+                      setVoiceControls(false);
+                      stopListening();
+                    }
+                  }}
                 />
+                <span className="onboarding-option-icon speech" aria-hidden="true">
+                  <MessageSquare size={22} />
+                </span>
                 <div>
                   <strong>{t.optNonSpeakingTitle}</strong>
                   <span>{t.optNonSpeakingDesc}</span>
@@ -1546,8 +2001,39 @@ function PatientApp({ onStaffLoginClick }) {
                 <input
                   type="checkbox"
                   checked={motorMode}
-                  onChange={(e) => setMotorMode(e.target.checked)}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setMotorMode(checked);
+                    if (checked && !speechMode) {
+                      setVoiceControls(true);
+                      setMicConsentGiven(true);
+                      if (!hearingMode) {
+                        setAudioAssistance(true);
+                        speak(t.motorMicPermissionReason);
+                      }
+                      announce(t.motorMicPermissionReason);
+                      setVoiceFeedback(t.motorMicPermissionReason);
+                      if (
+                        speechRecognitionSupported &&
+                        (micPermissionState === "prompt" || micPermissionState === "unknown")
+                      ) {
+                        requestMicrophonePermission().then((res) => {
+                          if (res?.status === "granted") {
+                            announce(t.micGrantedFeedback);
+                            setVoiceFeedback(t.micGrantedFeedback);
+                          } else if (res?.status === "denied") {
+                            setError(t.micDeniedExplanation);
+                            announce(t.micDeniedExplanation);
+                            if (!hearingMode) speak(t.micDeniedExplanation);
+                          }
+                        });
+                      }
+                    }
+                  }}
                 />
+                <span className="onboarding-option-icon motor" aria-hidden="true">
+                  <Hand size={22} />
+                </span>
                 <div>
                   <strong>{t.optMotorTitle}</strong>
                   <span>{t.optMotorDesc}</span>
@@ -1654,31 +2140,41 @@ function PatientApp({ onStaffLoginClick }) {
               />
 
               <div className="custom-actions">
-                <button
-                  type="button"
-                  className="voice-button"
-                  onClick={startVoiceInput}
-                  disabled={!speechRecognitionSupported}
-                >
-                  {listening ? (
-                    <MicOff size={20} aria-hidden="true" />
-                  ) : (
-                    <Mic size={20} aria-hidden="true" />
-                  )}
-                  {listening ? t.listening : t.voice}
-                </button>
+                {!speechMode && (
+                  <button
+                    type="button"
+                    className="voice-button"
+                    onClick={() => {
+                      if (listening) {
+                        stopListening();
+                      } else {
+                        startVoiceInput();
+                      }
+                    }}
+                    disabled={!speechRecognitionSupported}
+                  >
+                    {listening ? (
+                      <MicOff size={20} aria-hidden="true" />
+                    ) : (
+                      <Mic size={20} aria-hidden="true" />
+                    )}
+                    {listening ? t.stopListeningButton : t.voice}
+                  </button>
+                )}
 
-                <button
-                  type="button"
-                  className="listen-button"
-                  onClick={() => speak(custom)}
-                  disabled={!custom.trim()}
-                >
-                  <Volume2 size={19} aria-hidden="true" /> {t.speak}
-                </button>
+                {!hearingMode && (
+                  <button
+                    type="button"
+                    className="listen-button"
+                    onClick={() => speak(custom)}
+                    disabled={!custom.trim()}
+                  >
+                    <Volume2 size={19} aria-hidden="true" /> {t.speak}
+                  </button>
+                )}
               </div>
 
-              {!speechRecognitionSupported && (
+              {!speechMode && !speechRecognitionSupported && (
                 <p role="status" className="a11y-inline-note">
                   {t.voiceUnsupported}
                 </p>
@@ -1765,15 +2261,16 @@ function PatientApp({ onStaffLoginClick }) {
                 {submitting ? t.sending : t.confirmAndSend}
               </button>
 
-              <button
-                type="button"
-                className="secondary-action-button"
-                onClick={() => {
-                  hasNavigatedRef.current = true;
-                  setScreen("home");
-                }}
-                disabled={submitting}
-              >
+                <button
+                  type="button"
+                  className="secondary-action-button"
+                  onClick={() => {
+                    hasNavigatedRef.current = true;
+                    stopSpeaking();
+                    setScreen("home");
+                  }}
+                  disabled={submitting}
+                >
                 <ArrowLeft size={20} aria-hidden="true" />
                 {t.backToEdit}
               </button>
@@ -1908,7 +2405,7 @@ function PatientApp({ onStaffLoginClick }) {
                   <button
                     type="button"
                     onClick={() => submitConfirmation("understood")}
-                    disabled={confirming}
+                    disabled={confirming || status === "completed"}
                   >
                     <CheckCircle2 aria-hidden="true" /> {t.understood}
                   </button>
@@ -1916,7 +2413,7 @@ function PatientApp({ onStaffLoginClick }) {
                   <button
                     type="button"
                     onClick={() => submitConfirmation("repeat")}
-                    disabled={confirming}
+                    disabled={confirming || status === "completed"}
                   >
                     <RotateCcw aria-hidden="true" /> {t.repeat}
                   </button>
@@ -1924,11 +2421,21 @@ function PatientApp({ onStaffLoginClick }) {
                   <button
                     type="button"
                     onClick={() => submitConfirmation("help")}
-                    disabled={confirming}
+                    disabled={confirming || status === "completed"}
                   >
                     <HelpCircle aria-hidden="true" /> {t.needHelp}
                   </button>
                 </div>
+
+                {status === "completed" && (
+                  <button
+                    type="button"
+                    className="submit-button"
+                    onClick={startNewRequest}
+                  >
+                    <Home size={20} aria-hidden="true" /> {t.back}
+                  </button>
+                )}
               </div>
             ) : (
               <div className="waiting-message" role="status" aria-live="polite">

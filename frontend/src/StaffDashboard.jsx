@@ -44,6 +44,7 @@ function StaffDashboard({
   const [urgencyFilter, setUrgencyFilter] = useState("all");
   const [sortOrder, setSortOrder] = useState("urgent_first");
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
@@ -69,9 +70,11 @@ function StaffDashboard({
   );
 
   const loadRequests = useCallback(
-    async ({ signal, initial = false } = {}) => {
+    async ({ signal, initial = false, manual = false } = {}) => {
       if (initial) {
         setLoading(true);
+      } else if (manual) {
+        setRefreshing(true);
       }
 
       try {
@@ -98,6 +101,9 @@ function StaffDashboard({
       } finally {
         if (initial) {
           setLoading(false);
+        }
+        if (manual) {
+          setRefreshing(false);
         }
       }
     },
@@ -277,6 +283,7 @@ function StaffDashboard({
             requests={filteredRequests}
             selectedRequest={selectedRequest}
             loading={loading}
+            refreshing={refreshing}
             staffLanguage={staffLanguage}
             searchQuery={searchQuery}
             statusFilter={statusFilter}
@@ -286,6 +293,7 @@ function StaffDashboard({
             onStatusFilterChange={setStatusFilter}
             onUrgencyFilterChange={setUrgencyFilter}
             onSortOrderChange={setSortOrder}
+            onRefresh={() => loadRequests({ manual: true })}
             t={t}
             onSelect={(request) => {
               setSelectedRequestId(request.id);

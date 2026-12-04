@@ -232,26 +232,51 @@ export const createMessage = async (req, res, next) => {
     const requestId = randomUUID();
     const cleanedModes = accessibilityMode.map((m) => m.trim());
 
-    await db.execute(
-      `INSERT INTO patient_requests
-        (id, session_id, message, category, priority, language, accessibility_mode, status, confirmation, response_id, client_request_key, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-      [
-        requestId,
-        trimmedSessionId,
-        trimmedMessage,
-        normalizedCategory,
-        normalizedPriority,
-        trimmedLang,
-        JSON.stringify(cleanedModes),
-        "submitted",
-        null,
-        null,
-        normalizedClientKey,
-        now,
-        now
-      ]
-    );
+    try {
+      await db.execute(
+        `INSERT INTO patient_requests
+          (id, session_id, message, category, priority, language, accessibility_mode, status, confirmation, response_id, client_request_key, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+        [
+          requestId,
+          trimmedSessionId,
+          trimmedMessage,
+          normalizedCategory,
+          normalizedPriority,
+          trimmedLang,
+          JSON.stringify(cleanedModes),
+          "submitted",
+          null,
+          null,
+          normalizedClientKey,
+          now,
+          now
+        ]
+      );
+    } catch (insertErr) {
+      const isUniqueViolation =
+        insertErr?.code === "23505" ||
+        /UNIQUE constraint/i.test(String(insertErr?.message || ""));
+      if (normalizedClientKey && isUniqueViolation) {
+        const duplicate = await db.queryOne(
+          "SELECT * FROM patient_requests WHERE session_id = $1 AND client_request_key = $2",
+          [trimmedSessionId, normalizedClientKey]
+        );
+        if (duplicate) {
+          const mapped = mapRequestRow(duplicate);
+          return res.status(200).json({
+            success: true,
+            duplicate: true,
+            ...(issuedSessionToken ? { sessionToken: issuedSessionToken } : {}),
+            data: {
+              ...mapped,
+              ...(issuedSessionToken ? { sessionToken: issuedSessionToken } : {})
+            }
+          });
+        }
+      }
+      throw insertErr;
+    }
 
     await recordStatusHistory(db, {
       messageId: requestId,

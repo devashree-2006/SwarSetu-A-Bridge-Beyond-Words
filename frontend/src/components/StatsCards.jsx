@@ -61,7 +61,12 @@ function StatsCards({ requests, t }) {
         const Icon = stat.icon;
 
         return (
-          <article className="stat-card" key={stat.key}>
+          <article
+            className={`stat-card ${
+              stat.key === "urgent" && stat.value > 0 ? "stat-card-urgent-active" : ""
+            }`}
+            key={stat.key}
+          >
             <div className={`stat-icon ${stat.color}`}>
               <Icon size={22} aria-hidden="true" />
             </div>

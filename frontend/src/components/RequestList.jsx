@@ -1,4 +1,4 @@
-import { AlertTriangle, ChevronRight, Clock, Search } from "lucide-react";
+import { AlertTriangle, ChevronRight, Clock, RefreshCw, Search } from "lucide-react";
 import { getLanguageDisplayName } from "../../../shared/translations.js";
 import { getTranslatedPatientRequest } from "../../../shared/phrases.js";
 
@@ -18,6 +18,7 @@ function RequestList({
   requests,
   selectedRequest,
   loading,
+  refreshing = false,
   staffLanguage = "en",
   searchQuery = "",
   statusFilter = "all",
@@ -27,6 +28,7 @@ function RequestList({
   onStatusFilterChange,
   onUrgencyFilterChange,
   onSortOrderChange,
+  onRefresh,
   t,
   onSelect
 }) {
@@ -51,9 +53,23 @@ function RequestList({
           <p>{t.incomingSubtitle}</p>
         </div>
 
-        <span className="request-count">
-          {requests.length} {countLabel}
-        </span>
+        <div className="panel-heading-meta">
+          <span className="request-count">
+            {requests.length} {countLabel}
+          </span>
+          {onRefresh && (
+            <button
+              type="button"
+              className="refresh-button"
+              onClick={onRefresh}
+              disabled={refreshing}
+              aria-label={t.refreshLabel}
+            >
+              <RefreshCw size={14} aria-hidden="true" />
+              <span>{t.refreshLabel}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="request-filters">
@@ -143,6 +159,7 @@ function RequestList({
               className={`request-item ${
                 selectedRequest?.id === request.id ? "selected" : ""
               } ${isUrgent ? "urgent-item" : ""}`}
+              aria-current={selectedRequest?.id === request.id ? "true" : undefined}
               onClick={() => onSelect(request)}
             >
               <div className="request-avatar">

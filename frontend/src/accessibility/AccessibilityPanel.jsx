@@ -28,6 +28,7 @@ export function AccessibilityPanel({
     setSpeechMode,
     voiceControls,
     setVoiceControls,
+    setMicConsentGiven,
     hearingMode,
     setHearingMode,
     motorMode,
@@ -153,7 +154,13 @@ export function AccessibilityPanel({
           type="checkbox"
           checked={voiceControls}
           disabled={!speechRecognitionSupported && !voiceControls}
-          onChange={e => setVoiceControls(e.target.checked)}
+          onChange={e => {
+            const checked = e.target.checked;
+            setVoiceControls(checked);
+            if (checked && !speechMode) {
+              setMicConsentGiven(true);
+            }
+          }}
         />
         <span>{t("voiceControls")}</span>
       </label>
@@ -171,7 +178,18 @@ export function AccessibilityPanel({
         <input
           type="checkbox"
           checked={motorMode}
-          onChange={e => setMotorMode(e.target.checked)}
+          onChange={e => {
+            const checked = e.target.checked;
+            setMotorMode(checked);
+            if (
+              checked &&
+              !speechMode &&
+              speechRecognitionSupported &&
+              (micPermissionState === "prompt" || micPermissionState === "unknown")
+            ) {
+              requestMicrophonePermission();
+            }
+          }}
         />
         <span>{t("motorMode")}</span>
       </label>

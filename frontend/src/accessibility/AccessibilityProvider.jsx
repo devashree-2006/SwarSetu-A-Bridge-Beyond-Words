@@ -65,42 +65,69 @@ export function sanitizePreferences(raw) {
   };
 }
 
-export function findVoiceForLanguage(voices, langCode) {
-  if (!Array.isArray(voices) || voices.length === 0) {
-    return null;
-  }
-
-  const targetLocale = (
-    LANGUAGES.find(item => item.code === langCode)?.speech || langCode
-  )
-    .toLowerCase()
-    .replace("_", "-");
-  const normalizedCode = String(langCode || "en").toLowerCase();
-
-  const exactMatch = voices.find(
-    voice =>
-      typeof voice?.lang === "string" &&
-      voice.lang.toLowerCase().replace("_", "-") === targetLocale
-  );
-
-  if (exactMatch) {
-    return exactMatch;
-  }
-
+export function getTargetSpeechLocale(langCode) {
   return (
-    voices.find(voice => {
-      if (typeof voice?.lang !== "string") return false;
-      const vLang = voice.lang.toLowerCase().replace("_", "-");
-      return vLang === normalizedCode || vLang.startsWith(`${normalizedCode}-`);
-    }) || null
+    LANGUAGES.find(item => item.code === langCode)?.speech ||
+    (langCode === "hi" ? "hi-IN" : langCode === "kn" ? "kn-IN" : "en-IN")
   );
+}
+
+export function normalizeBcp47Locale(rawLocale) {
+  return String(rawLocale || "")
+    .trim()
+    .replace(/_/g, "-");
+}
+
+export function getMatchingVoicesForLanguage(voices, langCode) {
+  if (!Array.isArray(voices) || voices.length === 0) {
+    return [];
+  }
+
+  const targetLocale = normalizeBcp47Locale(getTargetSpeechLocale(langCode)).toLowerCase();
+  const normalizedCode = String(langCode || "en").trim().toLowerCase();
+
+  const matching = voices.filter(voice => {
+    if (typeof voice?.lang !== "string") return false;
+    const vLang = normalizeBcp47Locale(voice.lang).toLowerCase();
+    return (
+      vLang === targetLocale ||
+      vLang === normalizedCode ||
+      vLang.startsWith(`${normalizedCode}-`)
+    );
+  });
+
+  return matching.sort((a, b) => {
+    const aLang = normalizeBcp47Locale(a.lang).toLowerCase();
+    const bLang = normalizeBcp47Locale(b.lang).toLowerCase();
+
+    const aExact = aLang === targetLocale ? 1 : 0;
+    const bExact = bLang === targetLocale ? 1 : 0;
+    if (aExact !== bExact) return bExact - aExact;
+
+    const aLocal = a.localService ? 1 : 0;
+    const bLocal = b.localService ? 1 : 0;
+    if (aLocal !== bLocal) return bLocal - aLocal;
+
+    const aDefault = a.default ? 1 : 0;
+    const bDefault = b.default ? 1 : 0;
+    return bDefault - aDefault;
+  });
+}
+
+export function findVoiceForLanguage(voices, langCode) {
+  return getMatchingVoicesForLanguage(voices, langCode)[0] || null;
 }
 
 function loadPreferences() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_PREFERENCES };
-    return sanitizePreferences(JSON.parse(raw));
+    if (!raw) {
+      console.info("[SwarSetu Voice] Loaded default accessibility preferences");
+      return { ...DEFAULT_PREFERENCES };
+    }
+    const sanitized = sanitizePreferences(JSON.parse(raw));
+    console.info("[SwarSetu Voice] Restored accessibility preferences:", sanitized);
+    return sanitized;
   } catch {
     return { ...DEFAULT_PREFERENCES };
   }
@@ -113,6 +140,10 @@ export function AccessibilityProvider({ children }) {
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [micPermissionState, setMicPermissionState] = useState("unknown");
   const speechWatchdogRef = useRef(null);
+  const speakDelayTimerRef = useRef(null);
+  const speechQueueRef = useRef([]);
+  const activeUtteranceKeyRef = useRef("");
+  const isSpeakingRef = useRef(false);
   const utteranceSeqRef = useRef(0);
   const [availableVoices, setAvailableVoices] = useState(() => {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
@@ -136,10 +167,26 @@ export function AccessibilityProvider({ children }) {
   } = preferences;
 
   const updatePreference = useCallback((key, value) => {
-    setPreferences(prev => ({
-      ...prev,
-      [key]: value
-    }));
+    setPreferences(prev => {
+      const next = {
+        ...prev,
+        [key]: value
+      };
+      if (key === "speechMode" && value === true) {
+        next.voiceControls = false;
+      }
+      if (key === "voiceControls" && value === true && !prev.speechMode) {
+        next.micConsentGiven = true;
+      }
+      if (key === "motorMode" && value === true && !prev.speechMode) {
+        next.voiceControls = true;
+        next.micConsentGiven = true;
+        if (!prev.hearingMode) {
+          next.audioAssistance = true;
+        }
+      }
+      return next;
+    });
   }, []);
 
   const completeOnboarding = useCallback((overrides = {}) => {
@@ -164,15 +211,45 @@ export function AccessibilityProvider({ children }) {
       return undefined;
     }
 
+    let cancelled = false;
+    let pollTimer1 = null;
+    let pollTimer2 = null;
+
     const syncVoices = () => {
-      setAvailableVoices(window.speechSynthesis.getVoices());
+      if (cancelled || !window.speechSynthesis) return;
+      const voices = window.speechSynthesis.getVoices();
+      setAvailableVoices(voices);
+      console.info(
+        "[SwarSetu TTS] Available voices loaded:",
+        voices.length,
+        voices.map(v => ({
+          name: v.name,
+          lang: v.lang,
+          localService: v.localService,
+          default: v.default
+        }))
+      );
     };
 
     syncVoices();
     window.speechSynthesis.addEventListener?.("voiceschanged", syncVoices);
+    if (!window.speechSynthesis.onvoiceschanged) {
+      window.speechSynthesis.onvoiceschanged = syncVoices;
+    }
+
+    if (window.speechSynthesis.getVoices().length === 0) {
+      pollTimer1 = setTimeout(syncVoices, 200);
+      pollTimer2 = setTimeout(syncVoices, 700);
+    }
 
     return () => {
+      cancelled = true;
+      if (pollTimer1) clearTimeout(pollTimer1);
+      if (pollTimer2) clearTimeout(pollTimer2);
       window.speechSynthesis.removeEventListener?.("voiceschanged", syncVoices);
+      if (window.speechSynthesis.onvoiceschanged === syncVoices) {
+        window.speechSynthesis.onvoiceschanged = null;
+      }
     };
   }, []);
 
@@ -195,10 +272,14 @@ export function AccessibilityProvider({ children }) {
     );
   };
 
-  const clearSpeechWatchdog = useCallback(() => {
+  const clearSpeechTimers = useCallback(() => {
     if (speechWatchdogRef.current) {
       clearTimeout(speechWatchdogRef.current);
       speechWatchdogRef.current = null;
+    }
+    if (speakDelayTimerRef.current) {
+      clearTimeout(speakDelayTimerRef.current);
+      speakDelayTimerRef.current = null;
     }
   }, []);
 
@@ -208,12 +289,18 @@ export function AccessibilityProvider({ children }) {
 
   const stopSpeaking = useCallback(() => {
     utteranceSeqRef.current += 1;
-    clearSpeechWatchdog();
-    if (typeof window !== "undefined" && window.speechSynthesis) {
+    speechQueueRef.current = [];
+    isSpeakingRef.current = false;
+    clearSpeechTimers();
+    if (
+      typeof window !== "undefined" &&
+      window.speechSynthesis &&
+      (window.speechSynthesis.speaking || window.speechSynthesis.pending)
+    ) {
       window.speechSynthesis.cancel();
     }
     setIsSpeaking(false);
-  }, [clearSpeechWatchdog]);
+  }, [clearSpeechTimers]);
 
   const speechSupported =
     typeof window !== "undefined" && "speechSynthesis" in window;
@@ -224,11 +311,13 @@ export function AccessibilityProvider({ children }) {
 
   useEffect(() => {
     if (!speechRecognitionSupported) {
+      console.info("[SwarSetu Voice] SpeechRecognition API unsupported in this browser");
       setMicPermissionState("unsupported");
       return undefined;
     }
 
     if (typeof navigator === "undefined" || !navigator.permissions?.query) {
+      console.info("[SwarSetu Voice] Permissions API unavailable; defaulting micPermissionState=prompt");
       setMicPermissionState("prompt");
       return undefined;
     }
@@ -238,6 +327,7 @@ export function AccessibilityProvider({ children }) {
 
     const handleChange = () => {
       if (!cancelled && permStatus?.state) {
+        console.info("[SwarSetu Voice] Microphone permission changed:", permStatus.state);
         setMicPermissionState(permStatus.state);
       }
     };
@@ -247,6 +337,7 @@ export function AccessibilityProvider({ children }) {
       .then(status => {
         if (cancelled) return;
         permStatus = status;
+        console.info("[SwarSetu Voice] Initial micPermissionState from Permissions API:", status.state);
         setMicPermissionState(status.state || "prompt");
         if (typeof status.addEventListener === "function") {
           status.addEventListener("change", handleChange);
@@ -254,8 +345,9 @@ export function AccessibilityProvider({ children }) {
           status.onchange = handleChange;
         }
       })
-      .catch(() => {
+      .catch(err => {
         if (!cancelled) {
+          console.warn("[SwarSetu Voice] Permissions API query failed; defaulting to prompt", err);
           setMicPermissionState("prompt");
         }
       });
@@ -274,6 +366,7 @@ export function AccessibilityProvider({ children }) {
 
   const requestMicrophonePermission = useCallback(async () => {
     updatePreference("micConsentGiven", true);
+    console.info("[SwarSetu Voice] Requesting microphone permission via getUserMedia");
 
     if (!speechRecognitionSupported) {
       setMicPermissionState("unsupported");
@@ -292,10 +385,12 @@ export function AccessibilityProvider({ children }) {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       stream.getTracks().forEach(track => track.stop());
+      console.info("[SwarSetu Voice] getUserMedia succeeded -> micPermissionState=granted");
       setMicPermissionState("granted");
       return { status: "granted" };
     } catch (err) {
       const errName = String(err?.name || "");
+      console.warn("[SwarSetu Voice] getUserMedia failed:", errName, err);
       if (
         errName === "NotAllowedError" ||
         errName === "PermissionDeniedError" ||
@@ -337,6 +432,8 @@ export function AccessibilityProvider({ children }) {
     [availableVoices, language, speechSupported]
   );
 
+  const startUtteranceRef = useRef(null);
+
   const speak = useCallback((text, optionsOrLang) => {
     const content = String(text ?? "").trim();
     if (!content) return false;
@@ -351,8 +448,10 @@ export function AccessibilityProvider({ children }) {
     const targetLang = VALID_LANGUAGE_CODES.includes(options.lang)
       ? options.lang
       : language;
+    const targetLocale = getTargetSpeechLocale(targetLang);
 
     if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      console.warn("[SwarSetu TTS] speechSynthesis unsupported in browser");
       setSpeechError(translate(targetLang, "accessibility", "speechUnavailable"));
       options.onError?.("unsupported");
       return false;
@@ -361,83 +460,299 @@ export function AccessibilityProvider({ children }) {
     const currentVoices = window.speechSynthesis.getVoices();
     const voicesToCheck =
       currentVoices.length > 0 ? currentVoices : availableVoices;
-    const voice = findVoiceForLanguage(voicesToCheck, targetLang);
+    const candidates = getMatchingVoicesForLanguage(voicesToCheck, targetLang);
 
-    if (!voice) {
-      utteranceSeqRef.current += 1;
-      clearSpeechWatchdog();
-      window.speechSynthesis.cancel();
-      setIsSpeaking(false);
-      setSpeechError(translate(targetLang, "accessibility", "voiceUnavailableForLang"));
+    console.info("[SwarSetu TTS] Voice selection:", {
+      targetLang,
+      targetLocale,
+      totalVoices: voicesToCheck.length,
+      matchingVoices: candidates.map(v => ({
+        name: v.name,
+        lang: v.lang,
+        localService: v.localService
+      }))
+    });
+
+    if (candidates.length === 0) {
+      if (!options.queue) {
+        utteranceSeqRef.current += 1;
+        speechQueueRef.current = [];
+        activeUtteranceKeyRef.current = "";
+        clearSpeechTimers();
+        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+          window.speechSynthesis.cancel();
+        }
+        isSpeakingRef.current = false;
+        setIsSpeaking(false);
+      }
+      const unavailableMsg = translate(targetLang, "accessibility", "voiceUnavailableForLang");
+      console.warn("[SwarSetu TTS] No matching voice installed; refusing cross-language fallback:", {
+        targetLang,
+        targetLocale,
+        availableLangs: [...new Set(voicesToCheck.map(v => v.lang))]
+      });
+      setSpeechError(unavailableMsg);
       options.onError?.("voice-unavailable");
+      if (options.queue && !isSpeakingRef.current) {
+        const nextQueued = speechQueueRef.current.shift();
+        if (nextQueued) {
+          startUtteranceRef.current?.(nextQueued.content, {
+            ...nextQueued.options,
+            queue: false
+          });
+        }
+      }
       return false;
     }
 
+    const utteranceKey = `${targetLang}::${content}`;
+    if (
+      options.queue &&
+      (isSpeakingRef.current ||
+        window.speechSynthesis.speaking ||
+        window.speechSynthesis.pending)
+    ) {
+      const lastQueued = speechQueueRef.current[speechQueueRef.current.length - 1];
+      const lastQueuedKey = lastQueued
+        ? `${lastQueued.options.lang}::${lastQueued.content}`
+        : "";
+      if (
+        utteranceKey === activeUtteranceKeyRef.current ||
+        utteranceKey === lastQueuedKey
+      ) {
+        console.info("[SwarSetu TTS] Skipped duplicate queued utterance:", {
+          targetLang,
+          preview: content.slice(0, 40)
+        });
+        return true;
+      }
+      if (speechQueueRef.current.length < 10) {
+        speechQueueRef.current.push({ content, options: { ...options, lang: targetLang } });
+        console.info("[SwarSetu TTS] Enqueued sequential utterance:", {
+          queueLength: speechQueueRef.current.length,
+          targetLang,
+          preview: content.slice(0, 40)
+        });
+      }
+      return true;
+    }
+
+    speechQueueRef.current = [];
     utteranceSeqRef.current += 1;
     const seq = utteranceSeqRef.current;
-    clearSpeechWatchdog();
-    window.speechSynthesis.cancel();
+    clearSpeechTimers();
 
-    const utterance = new SpeechSynthesisUtterance(content);
-    utterance.voice = voice;
-    utterance.lang = voice.lang;
-    utterance.rate = 0.9;
+    const wasBusy = Boolean(
+      window.speechSynthesis.speaking || window.speechSynthesis.pending
+    );
+    if (wasBusy) {
+      window.speechSynthesis.cancel();
+    }
 
-    let started = false;
-    let settled = false;
-
-    utterance.onstart = () => {
+    const attemptSpeak = (candidateIndex, triedIds) => {
       if (seq !== utteranceSeqRef.current) return;
-      started = true;
-      clearSpeechWatchdog();
-      setAudioBlocked(false);
-      setIsSpeaking(true);
-    };
 
-    utterance.onend = () => {
-      if (seq !== utteranceSeqRef.current || settled) return;
-      settled = true;
-      clearSpeechWatchdog();
-      setIsSpeaking(false);
-      options.onEnd?.();
-    };
-
-    utterance.onerror = event => {
-      if (seq !== utteranceSeqRef.current || settled) return;
-      settled = true;
-      clearSpeechWatchdog();
-      setIsSpeaking(false);
-      const errCode = event?.error || "error";
-      if (errCode === "not-allowed") {
-        setAudioBlocked(true);
-        options.onBlocked?.(errCode);
-      } else if (errCode !== "canceled" && errCode !== "interrupted") {
-        options.onError?.(errCode);
-      }
-    };
-
-    setSpeechError("");
-    setIsSpeaking(true);
-
-    window.speechSynthesis.speak(utterance);
-
-    speechWatchdogRef.current = setTimeout(() => {
-      if (
-        seq === utteranceSeqRef.current &&
-        !started &&
-        !settled &&
-        !window.speechSynthesis?.speaking &&
-        !window.speechSynthesis?.pending
-      ) {
-        settled = true;
+      const voice = candidates[candidateIndex];
+      if (!voice) {
+        isSpeakingRef.current = false;
         setIsSpeaking(false);
-        setAudioBlocked(true);
-        options.onBlocked?.("not-allowed");
+        const failMsg = translate(targetLang, "accessibility", "voiceUnavailableForLang");
+        console.warn("[SwarSetu TTS] All matching voices failed for language:", {
+          targetLang,
+          targetLocale,
+          triedIds
+        });
+        setSpeechError(failMsg);
+        options.onError?.("synthesis-failed");
+        const nextQueued = speechQueueRef.current.shift();
+        if (nextQueued) {
+          startUtteranceRef.current?.(nextQueued.content, {
+            ...nextQueued.options,
+            queue: false
+          });
+        }
+        return;
       }
-    }, 450);
+
+      const rawVoiceLang = normalizeBcp47Locale(voice.lang);
+      const utteranceLang = rawVoiceLang.includes("-") ? rawVoiceLang : targetLocale;
+
+      const utterance = new SpeechSynthesisUtterance(content);
+      utterance.voice = voice;
+      utterance.lang = utteranceLang;
+      utterance.rate = 0.9;
+
+      let started = false;
+      let settled = false;
+
+      const advanceQueueOrFinish = (cb) => {
+        activeUtteranceKeyRef.current = "";
+        cb?.();
+        const nextQueued = speechQueueRef.current.shift();
+        if (nextQueued) {
+          startUtteranceRef.current?.(nextQueued.content, {
+            ...nextQueued.options,
+            queue: false
+          });
+        }
+      };
+
+      utterance.onstart = () => {
+        if (seq !== utteranceSeqRef.current) return;
+        started = true;
+        clearSpeechTimers();
+        setAudioBlocked(false);
+        isSpeakingRef.current = true;
+        setIsSpeaking(true);
+        console.info("[SwarSetu TTS] onstart:", {
+          seq,
+          targetLang,
+          utteranceLang,
+          voiceName: voice.name,
+          voiceLang: voice.lang,
+          localService: voice.localService
+        });
+      };
+
+      utterance.onend = () => {
+        if (seq !== utteranceSeqRef.current || settled) return;
+        settled = true;
+        clearSpeechTimers();
+        isSpeakingRef.current = false;
+        setIsSpeaking(false);
+        console.info("[SwarSetu TTS] onend:", {
+          seq,
+          utteranceLang,
+          voiceName: voice.name
+        });
+        advanceQueueOrFinish(options.onEnd);
+      };
+
+      utterance.onerror = event => {
+        if (seq !== utteranceSeqRef.current || settled) return;
+        settled = true;
+        clearSpeechTimers();
+        const errCode = event?.error || "error";
+        console.warn("[SwarSetu TTS] onerror:", {
+          seq,
+          errCode,
+          utteranceLang,
+          voiceName: voice.name,
+          localService: voice.localService
+        });
+
+        if (errCode === "canceled" || errCode === "interrupted") {
+          isSpeakingRef.current = false;
+          setIsSpeaking(false);
+          return;
+        }
+
+        if (errCode === "not-allowed") {
+          isSpeakingRef.current = false;
+          setIsSpeaking(false);
+          setAudioBlocked(true);
+          speechQueueRef.current = [];
+          options.onBlocked?.(errCode);
+          return;
+        }
+
+        const nextIndex = candidateIndex + 1;
+        if (nextIndex < candidates.length) {
+          console.info("[SwarSetu TTS] Retrying next matching voice:", {
+            failedVoice: voice.name,
+            nextVoice: candidates[nextIndex].name
+          });
+          attemptSpeak(nextIndex, [...triedIds, voice.name]);
+          return;
+        }
+
+        isSpeakingRef.current = false;
+        setIsSpeaking(false);
+        setSpeechError(translate(targetLang, "accessibility", "voiceUnavailableForLang"));
+        advanceQueueOrFinish(() => options.onError?.(errCode));
+      };
+
+      if (!options.preserveError) {
+        setSpeechError("");
+      }
+      activeUtteranceKeyRef.current = utteranceKey;
+      isSpeakingRef.current = true;
+      setIsSpeaking(true);
+
+      console.info("[SwarSetu TTS] Calling speechSynthesis.speak:", {
+        seq,
+        targetLang,
+        utteranceLang,
+        selectedVoice: voice.name,
+        voiceLang: voice.lang,
+        localService: voice.localService,
+        delayedAfterCancel: wasBusy,
+        preview: content.slice(0, 40)
+      });
+
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
+      window.speechSynthesis.speak(utterance);
+
+      const watchdogMs = voice.localService ? 1200 : 1800;
+      speechWatchdogRef.current = setTimeout(() => {
+        if (
+          seq === utteranceSeqRef.current &&
+          !started &&
+          !settled &&
+          !window.speechSynthesis?.speaking &&
+          !window.speechSynthesis?.pending
+        ) {
+          settled = true;
+          const userInteracted = Boolean(window.navigator?.userActivation?.hasBeenActive);
+          const nextIndex = candidateIndex + 1;
+
+          if (nextIndex < candidates.length) {
+            console.warn("[SwarSetu TTS] Watchdog silent drop; trying next matching voice", {
+              seq,
+              voiceName: voice.name,
+              nextVoice: candidates[nextIndex].name
+            });
+            attemptSpeak(nextIndex, [...triedIds, voice.name]);
+            return;
+          }
+
+          isSpeakingRef.current = false;
+          setIsSpeaking(false);
+
+          if (!userInteracted) {
+            console.warn("[SwarSetu TTS] Watchdog detected initial autoplay block", {
+              seq,
+              utteranceLang
+            });
+            setAudioBlocked(true);
+            options.onBlocked?.("not-allowed");
+          } else {
+            console.warn("[SwarSetu TTS] Watchdog detected silent synthesis failure after user gesture", {
+              seq,
+              utteranceLang,
+              voiceName: voice.name
+            });
+            setSpeechError(translate(targetLang, "accessibility", "voiceUnavailableForLang"));
+            options.onError?.("synthesis-failed");
+          }
+        }
+      }, watchdogMs);
+    };
+
+    if (wasBusy) {
+      speakDelayTimerRef.current = setTimeout(() => {
+        attemptSpeak(0, []);
+      }, 60);
+    } else {
+      attemptSpeak(0, []);
+    }
 
     return true;
-  }, [availableVoices, clearSpeechWatchdog, language]);
+  }, [availableVoices, clearSpeechTimers, language]);
+
+  startUtteranceRef.current = speak;
 
   useEffect(() => {
     setSpeechError("");
@@ -477,10 +792,20 @@ export function AccessibilityProvider({ children }) {
 
   useEffect(() => {
     return () => {
-      clearSpeechWatchdog();
-      window.speechSynthesis?.cancel();
+      utteranceSeqRef.current += 1;
+      speechQueueRef.current = [];
+      isSpeakingRef.current = false;
+      clearSpeechTimers();
+      if (
+        typeof window !== "undefined" &&
+        window.speechSynthesis &&
+        (window.speechSynthesis.speaking || window.speechSynthesis.pending)
+      ) {
+        window.speechSynthesis.cancel();
+      }
+      setIsSpeaking(false);
     };
-  }, [clearSpeechWatchdog]);
+  }, [clearSpeechTimers]);
 
   const activeAccessibilityModes = useMemo(() => {
     const modes = [];
