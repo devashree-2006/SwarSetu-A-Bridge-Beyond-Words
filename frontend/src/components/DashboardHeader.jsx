@@ -26,6 +26,8 @@ function DashboardHeader({
         <div className="staff-language-picker">
           <Languages size={18} aria-hidden="true" />
           <select
+            id="staff-dashboard-language"
+            name="staffDashboardLanguage"
             value={staffLanguage}
             onChange={(e) => onLanguageChange?.(e.target.value)}
             aria-label={t.selectLanguage}

@@ -277,6 +277,7 @@ function ResponsePanel({
 
       <select
         id="response-language"
+        name="responseLanguage"
         value={language}
         onChange={(e) => setLanguage(e.target.value)}
         disabled={sending}
@@ -322,6 +323,7 @@ function ResponsePanel({
 
       <textarea
         id="staff-response"
+        name="staffResponse"
         placeholder={t.responsePlaceholder}
         value={response}
         onChange={(e) => {

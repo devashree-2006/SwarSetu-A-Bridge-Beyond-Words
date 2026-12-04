@@ -76,6 +76,8 @@ function RequestList({
         <div className="search-field">
           <Search size={16} aria-hidden="true" />
           <input
+            id="staff-request-search"
+            name="requestSearch"
             type="search"
             value={searchQuery}
             onChange={(e) => onSearchChange?.(e.target.value)}
@@ -86,6 +88,8 @@ function RequestList({
 
         <div className="filter-select-row">
           <select
+            id="staff-filter-status"
+            name="statusFilter"
             value={statusFilter}
             onChange={(e) => onStatusFilterChange?.(e.target.value)}
             aria-label={t.filterStatusLabel}
@@ -101,6 +105,8 @@ function RequestList({
           </select>
 
           <select
+            id="staff-filter-urgency"
+            name="urgencyFilter"
             value={urgencyFilter}
             onChange={(e) => onUrgencyFilterChange?.(e.target.value)}
             aria-label={t.filterUrgencyLabel}
@@ -111,6 +117,8 @@ function RequestList({
           </select>
 
           <select
+            id="staff-sort-order"
+            name="sortOrder"
             value={sortOrder}
             onChange={(e) => onSortOrderChange?.(e.target.value)}
             aria-label={t.sortLabel}

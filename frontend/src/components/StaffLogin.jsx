@@ -6,7 +6,7 @@ import {
   VALID_LANGUAGE_CODES,
   translate
 } from "../../../shared/translations.js";
-import { loginStaff } from "../services/api";
+import { formatApiError, loginStaff } from "../services/api";
 import "../staffDashboard.css";
 
 const STAFF_LANG_STORAGE_KEY = "swarsetu-staff-language";
@@ -67,7 +67,13 @@ function StaffLogin({ onLoginSuccess, onBackToPatient, sessionExpired = false })
       setPassword("");
       onLoginSuccess?.(data.user);
     } catch (err) {
-      setError(err.message || t.loginRequiredError);
+      setError(
+        formatApiError(err, {
+          networkError: t.networkError,
+          serverError: t.serverError,
+          fallback: t.loginRequiredError
+        })
+      );
     } finally {
       setSubmitting(false);
     }
@@ -91,6 +97,8 @@ function StaffLogin({ onLoginSuccess, onBackToPatient, sessionExpired = false })
           <div className="staff-language-picker">
             <Languages size={18} aria-hidden="true" />
             <select
+              id="staff-login-language"
+              name="staffLoginLanguage"
               value={staffLanguage}
               onChange={(e) => handleLanguageChange(e.target.value)}
               aria-label={t.selectLanguage}
@@ -133,6 +141,7 @@ function StaffLogin({ onLoginSuccess, onBackToPatient, sessionExpired = false })
             <label htmlFor="staff-username">{t.usernameLabel}</label>
             <input
               id="staff-username"
+              name="username"
               type="text"
               autoComplete="username"
               value={username}
@@ -145,6 +154,7 @@ function StaffLogin({ onLoginSuccess, onBackToPatient, sessionExpired = false })
             <label htmlFor="staff-password">{t.passwordLabel}</label>
             <input
               id="staff-password"
+              name="password"
               type="password"
               autoComplete="current-password"
               value={password}

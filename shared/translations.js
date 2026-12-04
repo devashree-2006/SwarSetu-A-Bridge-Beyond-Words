@@ -120,6 +120,10 @@ export const UI_TRANSLATIONS = {
       selected: "Your request",
       sending: "Sending...",
       error: "Unable to complete the request. Please try again.",
+      networkError:
+        "Unable to connect to the hospital server right now. Please check your connection and try again.",
+      serverError:
+        "The hospital server is temporarily unavailable. Please try again in a moment.",
       retryButton: "Retry",
       accessibility: "Accessibility",
       stopSpeaking: "Stop",
@@ -247,6 +251,10 @@ export const UI_TRANSLATIONS = {
       loadError: "Failed to load patient requests.",
       sendError: "Failed to send response.",
       statusUpdateError: "Failed to update request status.",
+      networkError:
+        "Unable to connect to the hospital server right now. Please check your connection and try again.",
+      serverError:
+        "The hospital server is temporarily unavailable. Please try again in a moment.",
       statTotal: "Total Requests",
       statPending: "Pending",
       statInProgress: "In Progress",
@@ -408,6 +416,10 @@ export const UI_TRANSLATIONS = {
       selected: "आपका अनुरोध",
       sending: "भेजा जा रहा है...",
       error: "अनुरोध पूरा नहीं हो सका। कृपया पुनः प्रयास करें।",
+      networkError:
+        "अभी अस्पताल सर्वर से संपर्क नहीं हो पा रहा है। कृपया अपना इंटरनेट जांचें और पुनः प्रयास करें।",
+      serverError:
+        "अस्पताल सर्वर अभी अस्थायी रूप से अनुपलब्ध है। कृपया थोड़ी देर बाद पुनः प्रयास करें।",
       retryButton: "पुनः प्रयास करें",
       accessibility: "सुगम्यता",
       stopSpeaking: "रोकें",
@@ -534,6 +546,10 @@ export const UI_TRANSLATIONS = {
       loadError: "मरीज़ों के अनुरोध लोड नहीं हो सके।",
       sendError: "जवाब भेजा नहीं जा सका।",
       statusUpdateError: "अनुरोध की स्थिति अपडेट नहीं हो सकी।",
+      networkError:
+        "अभी अस्पताल सर्वर से संपर्क नहीं हो पा रहा है। कृपया अपना इंटरनेट जांचें और पुनः प्रयास करें।",
+      serverError:
+        "अस्पताल सर्वर अभी अस्थायी रूप से अनुपलब्ध है। कृपया थोड़ी देर बाद पुनः प्रयास करें।",
       statTotal: "कुल अनुरोध",
       statPending: "प्रतीक्षारत",
       statInProgress: "प्रगति पर",
@@ -694,6 +710,10 @@ export const UI_TRANSLATIONS = {
       selected: "ನಿಮ್ಮ ವಿನಂತಿ",
       sending: "ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ...",
       error: "ವಿನಂತಿಯನ್ನು ಪೂರ್ಣಗೊಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+      networkError:
+        "ಈಗ ಆಸ್ಪತ್ರೆ ಸರ್ವರ್‌ಗೆ ಸಂಪರ್ಕಿಸಲು ಸಾಧ್ಯವಾಗುತ್ತಿಲ್ಲ. ದಯವಿಟ್ಟು ನಿಮ್ಮ ಸಂಪರ್ಕವನ್ನು ಪರಿಶೀಲಿಸಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+      serverError:
+        "ಆಸ್ಪತ್ರೆ ಸರ್ವರ್ ತಾತ್ಕಾಲಿಕವಾಗಿ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
       retryButton: "ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ",
       accessibility: "ಪ್ರವೇಶಸಾಧ್ಯತೆ",
       stopSpeaking: "ನಿಲ್ಲಿಸಿ",
@@ -821,6 +841,10 @@ export const UI_TRANSLATIONS = {
       loadError: "ರೋಗಿಗಳ ವಿನಂತಿಗಳನ್ನು ಲೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.",
       sendError: "ಉತ್ತರವನ್ನು ಕಳುಹಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.",
       statusUpdateError: "ವಿನಂತಿಯ ಸ್ಥಿತಿಯನ್ನು ನವೀಕರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.",
+      networkError:
+        "ಈಗ ಆಸ್ಪತ್ರೆ ಸರ್ವರ್‌ಗೆ ಸಂಪರ್ಕಿಸಲು ಸಾಧ್ಯವಾಗುತ್ತಿಲ್ಲ. ದಯವಿಟ್ಟು ನಿಮ್ಮ ಸಂಪರ್ಕವನ್ನು ಪರಿಶೀಲಿಸಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+      serverError:
+        "ಆಸ್ಪತ್ರೆ ಸರ್ವರ್ ತಾತ್ಕಾಲಿಕವಾಗಿ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
       statTotal: "ಒಟ್ಟು ವಿನಂತಿಗಳು",
       statPending: "ಬಾಕಿ ಇರುವವು",
       statInProgress: "ಪ್ರಗತಿಯಲ್ಲಿದೆ",

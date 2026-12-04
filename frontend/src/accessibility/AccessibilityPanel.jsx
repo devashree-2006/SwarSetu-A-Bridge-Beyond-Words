@@ -76,6 +76,7 @@ export function AccessibilityPanel({
 
         <select
           id="a11y-language"
+          name="a11yLanguage"
           value={language}
           onChange={e => setLanguage(e.target.value)}
         >
@@ -115,6 +116,8 @@ export function AccessibilityPanel({
 
       <label className="a11y-toggle">
         <input
+          id={`${id}-high-contrast`}
+          name="highContrast"
           type="checkbox"
           checked={highContrast}
           onChange={e => setHighContrast(e.target.checked)}
@@ -124,6 +127,8 @@ export function AccessibilityPanel({
 
       <label className="a11y-toggle">
         <input
+          id={`${id}-reduce-motion`}
+          name="reduceMotion"
           type="checkbox"
           checked={reduceMotion}
           onChange={e => setReduceMotion(e.target.checked)}
@@ -133,6 +138,8 @@ export function AccessibilityPanel({
 
       <label className="a11y-toggle">
         <input
+          id={`${id}-audio-assistance`}
+          name="audioAssistance"
           type="checkbox"
           checked={audioAssistance}
           onChange={e => setAudioAssistance(e.target.checked)}
@@ -142,6 +149,8 @@ export function AccessibilityPanel({
 
       <label className="a11y-toggle">
         <input
+          id={`${id}-speech-mode`}
+          name="speechMode"
           type="checkbox"
           checked={speechMode}
           onChange={e => setSpeechMode(e.target.checked)}
@@ -151,6 +160,8 @@ export function AccessibilityPanel({
 
       <label className="a11y-toggle">
         <input
+          id={`${id}-voice-controls`}
+          name="voiceControls"
           type="checkbox"
           checked={voiceControls}
           disabled={!speechRecognitionSupported && !voiceControls}
@@ -167,6 +178,8 @@ export function AccessibilityPanel({
 
       <label className="a11y-toggle">
         <input
+          id={`${id}-hearing-mode`}
+          name="hearingMode"
           type="checkbox"
           checked={hearingMode}
           onChange={e => setHearingMode(e.target.checked)}
@@ -176,6 +189,8 @@ export function AccessibilityPanel({
 
       <label className="a11y-toggle">
         <input
+          id={`${id}-motor-mode`}
+          name="motorMode"
           type="checkbox"
           checked={motorMode}
           onChange={e => {

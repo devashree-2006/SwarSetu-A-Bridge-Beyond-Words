@@ -15,6 +15,7 @@ import {
   fetchCurrentStaff,
   fetchSessionRequests,
   fetchStaffResponses,
+  formatApiError,
   logoutStaff
 } from "./services/api";
 import {
@@ -814,6 +815,10 @@ function PatientApp({ onStaffLoginClick }) {
         setHearingMode(true);
         if (/(no|नहीं|ಇಲ್ಲ)/.test(text)) {
           setAudioAssistance(false);
+          if (!motorMode) {
+            setVoiceControls(false);
+            stopListening();
+          }
           finishOnboarding("continue");
         } else {
           stopSpeaking();
@@ -1116,7 +1121,11 @@ function PatientApp({ onStaffLoginClick }) {
       }
     } catch (err) {
       console.error("Request submission error:", err);
-      const errMsg = err.message || t.error;
+      const errMsg = formatApiError(err, {
+        networkError: t.networkError,
+        serverError: t.serverError,
+        fallback: t.error
+      });
       setError(errMsg);
       setLastFailedAction(() => () =>
         submitRequest(message, category, priority, clientRequestKey)
@@ -1209,7 +1218,11 @@ function PatientApp({ onStaffLoginClick }) {
       } catch (err) {
         if (err.name === "AbortError") return;
         console.error("Response polling error:", err);
-        const errMsg = err.message || t.error;
+        const errMsg = formatApiError(err, {
+          networkError: t.networkError,
+          serverError: t.serverError,
+          fallback: t.error
+        });
         setError(errMsg);
         announce(errMsg);
       }
@@ -1235,6 +1248,8 @@ function PatientApp({ onStaffLoginClick }) {
     announce,
     t.audioBlockedNotice,
     t.error,
+    t.networkError,
+    t.serverError,
     t.repeatQuestionVoice,
     t.response,
     t.staffRespondedVoice,
@@ -1280,7 +1295,11 @@ function PatientApp({ onStaffLoginClick }) {
       }
     } catch (err) {
       console.error("Confirmation error:", err);
-      const errMsg = err.message || t.error;
+      const errMsg = formatApiError(err, {
+        networkError: t.networkError,
+        serverError: t.serverError,
+        fallback: t.error
+      });
       setError(errMsg);
       setLastFailedAction(() => () => submitConfirmation(value));
       announce(errMsg);
@@ -1588,6 +1607,8 @@ function PatientApp({ onStaffLoginClick }) {
             <Languages size={19} aria-hidden="true" />
 
             <select
+              id="patient-language-select"
+              name="patientLanguage"
               value={language}
               onChange={(e) => {
                 setLanguage(e.target.value);
@@ -1930,6 +1951,8 @@ function PatientApp({ onStaffLoginClick }) {
             <div className="onboarding-options-grid">
               <label className={`onboarding-option-card ${audioAssistance ? "active" : ""}`}>
                 <input
+                  id="onboarding-vision"
+                  name="onboardingVision"
                   type="checkbox"
                   checked={audioAssistance}
                   onChange={(e) => {
@@ -1940,6 +1963,9 @@ function PatientApp({ onStaffLoginClick }) {
                       if (speechRecognitionSupported && !speechMode) {
                         setVoiceControls(true);
                       }
+                    } else if (!motorMode) {
+                      setVoiceControls(false);
+                      stopListening();
                     }
                   }}
                 />
@@ -1957,6 +1983,8 @@ function PatientApp({ onStaffLoginClick }) {
                 data-skip-audio-unlock="true"
               >
                 <input
+                  id="onboarding-hearing"
+                  name="onboardingHearing"
                   type="checkbox"
                   data-skip-audio-unlock="true"
                   checked={hearingMode}
@@ -1977,6 +2005,8 @@ function PatientApp({ onStaffLoginClick }) {
 
               <label className={`onboarding-option-card ${speechMode ? "active" : ""}`}>
                 <input
+                  id="onboarding-speech"
+                  name="onboardingSpeech"
                   type="checkbox"
                   checked={speechMode}
                   onChange={(e) => {
@@ -1999,6 +2029,8 @@ function PatientApp({ onStaffLoginClick }) {
 
               <label className={`onboarding-option-card ${motorMode ? "active" : ""}`}>
                 <input
+                  id="onboarding-motor"
+                  name="onboardingMotor"
                   type="checkbox"
                   checked={motorMode}
                   onChange={(e) => {
@@ -2028,6 +2060,9 @@ function PatientApp({ onStaffLoginClick }) {
                           }
                         });
                       }
+                    } else if (!checked && !audioAssistance) {
+                      setVoiceControls(false);
+                      stopListening();
                     }
                   }}
                 />
@@ -2129,10 +2164,13 @@ function PatientApp({ onStaffLoginClick }) {
               <h3>{t.custom}</h3>
 
               <textarea
+                id="patient-custom-request"
+                name="customRequest"
                 value={custom}
                 onChange={(e) => {
-                  setCustom(e.target.value);
-                  setRequest("custom");
+                  const nextValue = e.target.value;
+                  setCustom(nextValue);
+                  setRequest(nextValue.trim() ? "custom" : "");
                   setError("");
                 }}
                 placeholder={t.placeholder}
@@ -2185,7 +2223,7 @@ function PatientApp({ onStaffLoginClick }) {
               type="button"
               className="submit-button"
               onClick={reviewRequest}
-              disabled={(!request && !custom.trim()) || submitting}
+              disabled={!getSelectedMessage() || submitting}
             >
               <Send size={21} aria-hidden="true" />
               {submitting ? t.sending : t.send}

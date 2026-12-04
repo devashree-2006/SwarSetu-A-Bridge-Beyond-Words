@@ -1008,6 +1008,10 @@ html[data-a11y-motor="on"] .onboarding-option-card {
   min-height: 54px;
 }
 
+html[data-a11y-motor="on"] .submit-button {
+  min-height: 62px;
+}
+
 html[data-a11y-motor="on"] .request-card {
   min-height: 185px;
 }

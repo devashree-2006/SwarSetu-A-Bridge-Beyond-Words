@@ -197,6 +197,11 @@ html[data-a11y-contrast="high"] body :is(
   border: 3px solid #000000 !important;
 }
 
+html[data-a11y-contrast="high"] body .submit-button:disabled {
+  opacity: 0.55 !important;
+  cursor: not-allowed !important;
+}
+
 html[data-a11y-contrast="high"] body :is(
   .request-card.selected,
   .submit-button,

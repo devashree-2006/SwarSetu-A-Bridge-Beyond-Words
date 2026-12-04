@@ -12,6 +12,7 @@ import {
 import {
   fetchMessageDetail,
   fetchPatientRequests,
+  formatApiError,
   sendStaffResponse,
   updateMessageStatus
 } from "./services/api";
@@ -97,7 +98,13 @@ function StaffDashboard({
           onAuthExpired?.();
           return;
         }
-        setError(err.message || t.loadError);
+        setError(
+          formatApiError(err, {
+            networkError: t.networkError,
+            serverError: t.serverError,
+            fallback: t.loadError
+          })
+        );
       } finally {
         if (initial) {
           setLoading(false);
@@ -107,7 +114,7 @@ function StaffDashboard({
         }
       }
     },
-    [onAuthExpired, t.loadError]
+    [onAuthExpired, t.loadError, t.networkError, t.serverError]
   );
 
   useEffect(() => {
@@ -219,7 +226,13 @@ function StaffDashboard({
         onAuthExpired?.();
         return false;
       }
-      setSendError(err.message || t.sendError);
+      setSendError(
+        formatApiError(err, {
+          networkError: t.networkError,
+          serverError: t.serverError,
+          fallback: t.sendError
+        })
+      );
       return false;
     } finally {
       setSending(false);
@@ -247,7 +260,13 @@ function StaffDashboard({
         onAuthExpired?.();
         return;
       }
-      setSendError(err.message || t.statusUpdateError);
+      setSendError(
+        formatApiError(err, {
+          networkError: t.networkError,
+          serverError: t.serverError,
+          fallback: t.statusUpdateError
+        })
+      );
     } finally {
       setUpdatingStatus(false);
     }

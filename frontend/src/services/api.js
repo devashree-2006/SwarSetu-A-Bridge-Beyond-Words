@@ -25,6 +25,41 @@ export function setStoredStaffToken(token) {
   }
 }
 
+export function formatApiError(
+  err,
+  { networkError, serverError, fallback } = {}
+) {
+  if (!err) {
+    return fallback || "";
+  }
+
+  const rawMsg = typeof err.message === "string" ? err.message : "";
+  const looksLikeNetworkFailure =
+    Boolean(err.isNetworkError) ||
+    (!err.status &&
+      /failed to fetch|networkerror|load failed|network request failed/i.test(
+        rawMsg
+      ));
+
+  if (looksLikeNetworkFailure) {
+    return (
+      networkError ||
+      fallback ||
+      "Unable to connect to the hospital server right now. Please check your connection and try again."
+    );
+  }
+
+  if (err.isServerError && !err.isApiPayloadMessage) {
+    return (
+      serverError ||
+      fallback ||
+      "The hospital server is temporarily unavailable. Please try again in a moment."
+    );
+  }
+
+  return rawMsg || fallback || "";
+}
+
 async function apiRequest(path, options = {}) {
   const { headers = {}, includeStaffAuth = false, sessionToken, ...rest } = options;
 
@@ -44,22 +79,39 @@ async function apiRequest(path, options = {}) {
     finalHeaders["X-Session-Token"] = sessionToken;
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...rest,
-    credentials: "include",
-    headers: finalHeaders
-  });
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...rest,
+      credentials: "include",
+      headers: finalHeaders
+    });
+  } catch (networkErr) {
+    if (networkErr?.name === "AbortError") {
+      throw networkErr;
+    }
+    console.warn(
+      "[SwarSetu API] Network request failed:",
+      path,
+      networkErr?.message || networkErr
+    );
+    const error = new Error("NETWORK_ERROR");
+    error.isNetworkError = true;
+    error.originalMessage = networkErr?.message || "";
+    throw error;
+  }
 
   const payload = await response.json().catch(() => ({}));
 
   if (!response.ok || payload.success === false) {
+    const apiMessage = payload.error || payload.message || "";
     const error = new Error(
-      payload.error ||
-        payload.message ||
-        `Request failed with status ${response.status}`
+      apiMessage || `Request failed with status ${response.status}`
     );
     error.status = response.status;
     error.retryAfterSeconds = payload.retryAfterSeconds;
+    error.isApiPayloadMessage = Boolean(apiMessage);
+    error.isServerError = response.status >= 500;
     throw error;
   }
 
