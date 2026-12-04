@@ -32,6 +32,8 @@ html {
 }
 
 .a11y-setting select {
+  min-height: 44px;
+  min-width: 44px;
   padding: 10px;
   border: 1px solid #888888;
   border-radius: 7px;
@@ -48,7 +50,8 @@ html {
 
 .a11y-buttons button,
 .a11y-stop,
-.a11y-speak-button {
+.a11y-speak-button,
+.a11y-replay {
   min-width: 44px;
   min-height: 44px;
   padding: 10px 14px;
@@ -77,17 +80,37 @@ html {
 }
 
 .a11y-toggle input {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
   accent-color: #245da8;
 }
 
 .a11y-stop,
-.a11y-speak-button {
+.a11y-speak-button,
+.a11y-replay {
   margin-top: 12px;
 }
 
+.a11y-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.a11y-voice-note {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fff7e6;
+  border: 1px solid #f0c97a;
+  color: #6b4500;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
 .a11y-error {
+  margin-top: 10px;
   color: #b42318;
   font-size: 0.95rem;
 }
@@ -106,9 +129,45 @@ html[data-a11y-contrast="high"] body {
 }
 
 html[data-a11y-contrast="high"] body :is(
-  h1, h2, h3, h4, p, label, span, li
+  h1, h2, h3, h4, p, label, span, li, strong, small
 ) {
   color: #000000 !important;
+}
+
+html[data-a11y-contrast="high"] body :is(
+  .topbar,
+  .language-picker,
+  .a11y-panel,
+  .onboarding-card,
+  .confirm-panel,
+  .emergency-bypass,
+  .voice-command-bar,
+  .custom-section,
+  .status-panel,
+  .waiting-message,
+  .staff-response,
+  .footer,
+  .brand-icon,
+  .welcome-icon,
+  .status-icon,
+  .request-icon,
+  .visual-alert-banner,
+  .a11y-voice-note,
+  .panel,
+  .stat-card,
+  .request-item,
+  .patient-message,
+  .response-history,
+  .staff-language-picker,
+  .quick-replies-box,
+  .translated-meaning,
+  .a11y-badge,
+  .skip-link:focus
+) {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border: 2px solid #000000 !important;
+  box-shadow: none !important;
 }
 
 html[data-a11y-contrast="high"] body :is(
@@ -117,6 +176,41 @@ html[data-a11y-contrast="high"] body :is(
   background: #ffffff !important;
   color: #000000 !important;
   border: 2px solid #000000 !important;
+  box-shadow: none !important;
+}
+
+html[data-a11y-contrast="high"] body :is(
+  .request-card.selected,
+  .submit-button,
+  .a11y-trigger[aria-expanded="true"]
+) {
+  background: #000000 !important;
+  color: #ffffff !important;
+  border: 3px solid #000000 !important;
+}
+
+html[data-a11y-contrast="high"] body :is(
+  .request-card.selected,
+  .submit-button,
+  .a11y-trigger[aria-expanded="true"]
+) :is(span, svg) {
+  color: #ffffff !important;
+}
+
+html[data-a11y-contrast="high"] body .request-card.selected .request-icon {
+  background: #ffffff !important;
+  color: #000000 !important;
+}
+
+html[data-a11y-contrast="high"] body .request-card.selected .request-icon svg {
+  color: #000000 !important;
+}
+
+html[data-a11y-contrast="high"] body :is(
+  button, input, select, textarea
+):focus-visible {
+  outline: 3px solid #000000 !important;
+  outline-offset: 3px !important;
 }
 
 /* Reduced motion mode */
@@ -127,6 +221,14 @@ html[data-a11y-motion="reduced"] *::after {
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
+}
+
+html[data-a11y-motion="reduced"] .request-card:hover {
+  transform: none !important;
+}
+
+html[data-a11y-motion="reduced"] .loader {
+  animation: none !important;
 }
 
 @media (max-width: 480px) {

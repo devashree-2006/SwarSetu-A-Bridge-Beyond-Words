@@ -6,29 +6,37 @@ import {
   AlertCircle
 } from "lucide-react";
 
-function StatsCards({ requests }) {
+function StatsCards({ requests, t }) {
   const stats = [
     {
-      title: "Total Requests",
+      key: "total",
+      title: t.statTotal,
       value: requests.length,
       icon: ClipboardList,
       color: "blue"
     },
     {
-      title: "New Requests",
-      value: requests.filter(r => r.status === "New").length,
+      key: "pending",
+      title: t.statPending,
+      value: requests.filter(r => r.status === "pending").length,
       icon: Clock,
       color: "orange"
     },
     {
-      title: "Responded",
-      value: requests.filter(r => r.status === "Responded").length,
+      key: "responded",
+      title: t.statResponded,
+      value: requests.filter(
+        r => r.status === "awaiting_confirmation" || r.status === "completed"
+      ).length,
       icon: CheckCircle,
       color: "green"
     },
     {
-      title: "Help Required",
-      value: requests.filter(r => r.status === "Help Required").length,
+      key: "attention",
+      title: t.statAttention,
+      value: requests.filter(
+        r => r.status === "repeat_requested" || r.status === "help_requested"
+      ).length,
       icon: AlertCircle,
       color: "red"
     }
@@ -40,9 +48,9 @@ function StatsCards({ requests }) {
         const Icon = stat.icon;
 
         return (
-          <article className="stat-card" key={stat.title}>
+          <article className="stat-card" key={stat.key}>
             <div className={`stat-icon ${stat.color}`}>
-              <Icon size={23} />
+              <Icon size={23} aria-hidden="true" />
             </div>
 
             <div>

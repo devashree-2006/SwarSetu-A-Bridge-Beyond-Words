@@ -29,6 +29,7 @@ export const createMessage = (req, res) => {
 
   if (
     typeof language !== "string" ||
+    !language.trim() ||
     !Array.isArray(accessibilityMode) ||
     !accessibilityMode.every(mode => typeof mode === "string")
   ) {
@@ -42,7 +43,7 @@ export const createMessage = (req, res) => {
     id: randomUUID(),
     sessionId: sessionId.trim(),
     message: message.trim(),
-    language,
+    language: language.trim(),
     accessibilityMode,
     status: "pending",
     confirmation: null,
@@ -60,15 +61,19 @@ export const createMessage = (req, res) => {
 // Staff retrieves patient requests
 export const getMessages = (req, res) => {
   const { sessionId, status } = req.query;
+  const trimmedSessionId =
+    typeof sessionId === "string" ? sessionId.trim() : "";
+  const trimmedStatus =
+    typeof status === "string" ? status.trim() : "";
 
   let result = [...messages];
 
-  if (sessionId) {
-    result = result.filter(item => item.sessionId === sessionId);
+  if (trimmedSessionId) {
+    result = result.filter(item => item.sessionId === trimmedSessionId);
   }
 
-  if (status) {
-    result = result.filter(item => item.status === status);
+  if (trimmedStatus) {
+    result = result.filter(item => item.status === trimmedStatus);
   }
 
   res.json({
@@ -136,7 +141,8 @@ export const createResponse = (req, res) => {
     !sessionId.trim() ||
     typeof message !== "string" ||
     !message.trim() ||
-    typeof language !== "string"
+    typeof language !== "string" ||
+    !language.trim()
   ) {
     return res.status(400).json({
       success: false,
@@ -144,17 +150,21 @@ export const createResponse = (req, res) => {
     });
   }
 
-  const patientMessage = messageId
-    ? messages.find(item => item.id === messageId)
+  const trimmedSessionId = sessionId.trim();
+  const trimmedMessageId =
+    typeof messageId === "string" ? messageId.trim() : "";
+
+  const patientMessage = trimmedMessageId
+    ? messages.find(item => item.id === trimmedMessageId)
     : messages.find(
         item =>
-          item.sessionId === sessionId &&
+          item.sessionId === trimmedSessionId &&
           item.status !== "completed"
       );
 
   if (
     !patientMessage ||
-    patientMessage.sessionId !== sessionId
+    patientMessage.sessionId !== trimmedSessionId
   ) {
     return res.status(404).json({
       success: false,
@@ -165,9 +175,9 @@ export const createResponse = (req, res) => {
   const newResponse = {
     id: randomUUID(),
     messageId: patientMessage.id,
-    sessionId: sessionId.trim(),
+    sessionId: trimmedSessionId,
     message: message.trim(),
-    language,
+    language: language.trim(),
     createdAt: new Date().toISOString()
   };
 
@@ -175,6 +185,8 @@ export const createResponse = (req, res) => {
 
   patientMessage.responseId = newResponse.id;
   patientMessage.status = "awaiting_confirmation";
+  patientMessage.confirmation = null;
+  delete patientMessage.confirmedAt;
 
   res.status(201).json({
     success: true,
@@ -185,8 +197,10 @@ export const createResponse = (req, res) => {
 // Patient retrieves staff responses
 export const getResponses = (req, res) => {
   const { sessionId } = req.query;
+  const trimmedSessionId =
+    typeof sessionId === "string" ? sessionId.trim() : "";
 
-  if (!sessionId) {
+  if (!trimmedSessionId) {
     return res.status(400).json({
       success: false,
       error: "sessionId is required"
@@ -194,7 +208,7 @@ export const getResponses = (req, res) => {
   }
 
   const result = responses.filter(
-    item => item.sessionId === sessionId
+    item => item.sessionId === trimmedSessionId
   );
 
   res.json({

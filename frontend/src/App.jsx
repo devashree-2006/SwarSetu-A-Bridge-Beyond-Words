@@ -1,85 +1,27 @@
 
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import StaffDashboard from "./StaffDashboard";
+import { useAccessibility } from "./accessibility/AccessibilityProvider";
+import { AccessibilityPanel } from "./accessibility/AccessibilityPanel";
+import {
+  SUPPORTED_LANGUAGES,
+  UI_TRANSLATIONS,
+  getLanguageDisplayName,
+  translate
+} from "../../shared/translations.js";
+import {
+  confirmPatientResponse,
+  createPatientRequest,
+  fetchStaffResponses
+} from "./services/api";
 import {
   Heart, Droplets, Utensils, Stethoscope, Pill,
   HelpCircle, Volume2, Mic, MicOff,
   Languages, CheckCircle2, RotateCcw,
-  MessageCircle, Accessibility, Send, Home
+  MessageCircle, Accessibility, Send, Home, AlertTriangle, ArrowLeft
 } from "lucide-react";
 
-const API_URL = "http://localhost:5000/api/messages";
-
-const translations = {
-  en: {
-    title: "SwarSetu", subtitle: "A Bridge Beyond Words",
-    welcome: "How can we help you today?",
-    choose: "Tap a picture to communicate your need",
-    water: "I need water", food: "I need food",
-    doctor: "I need a doctor", medicine: "I need medicine",
-    help: "I need help", emergency: "Urgent assistance",
-    custom: "Other request", placeholder: "Type your request here...",
-    send: "Send Request", requestSent: "Your request has been sent!",
-    waiting: "Waiting for a staff response...",
-    response: "Response from staff", understood: "I understood",
-    repeat: "Please repeat", needHelp: "I need more help",
-    confirmation: "Did you understand the response?",
-    back: "Back to Home", speak: "Listen",
-    voice: "Speak your request", listening: "Listening...",
-    selectLanguage: "Choose your language",
-    thankyou: "Thank you! Your response has been recorded.",
-    noResponse: "No response yet. Please wait for staff.",
-    selected: "Your request",
-    sending: "Sending...",
-    error: "Unable to send your request. Please try again."
-  },
-
-  hi: {
-    title: "स्वरसेतु", subtitle: "शब्दों से परे एक पुल",
-    welcome: "आज हम आपकी कैसे मदद कर सकते हैं?",
-    choose: "अपनी ज़रूरत बताने के लिए तस्वीर चुनें",
-    water: "मुझे पानी चाहिए", food: "मुझे खाना चाहिए",
-    doctor: "मुझे डॉक्टर चाहिए", medicine: "मुझे दवा चाहिए",
-    help: "मुझे मदद चाहिए", emergency: "तत्काल सहायता",
-    custom: "अन्य अनुरोध", placeholder: "अपना अनुरोध लिखें...",
-    send: "अनुरोध भेजें", requestSent: "आपका अनुरोध भेज दिया गया है!",
-    waiting: "कर्मचारी के जवाब की प्रतीक्षा है...",
-    response: "कर्मचारी का जवाब", understood: "मैं समझ गया/गई",
-    repeat: "कृपया दोबारा बताएं", needHelp: "मुझे और मदद चाहिए",
-    confirmation: "क्या आपको जवाब समझ आया?",
-    back: "मुख्य पृष्ठ पर वापस जाएं", speak: "सुनें",
-    voice: "अपना अनुरोध बोलें", listening: "सुन रहे हैं...",
-    selectLanguage: "अपनी भाषा चुनें",
-    thankyou: "धन्यवाद! आपका जवाब दर्ज कर लिया गया है।",
-    noResponse: "अभी कोई जवाब नहीं आया है। कृपया प्रतीक्षा करें।",
-    selected: "आपका अनुरोध",
-    sending: "भेजा जा रहा है...",
-    error: "अनुरोध नहीं भेजा जा सका। कृपया पुनः प्रयास करें।"
-  },
-
-  kn: {
-    title: "ಸ್ವರಸೇತು", subtitle: "ಮಾತುಗಳನ್ನು ಮೀರಿದ ಸೇತುವೆ",
-    welcome: "ಇಂದು ನಾವು ನಿಮಗೆ ಹೇಗೆ ಸಹಾಯ ಮಾಡಬಹುದು?",
-    choose: "ನಿಮ್ಮ ಅಗತ್ಯವನ್ನು ತಿಳಿಸಲು ಚಿತ್ರವನ್ನು ಆಯ್ಕೆಮಾಡಿ",
-    water: "ನನಗೆ ನೀರು ಬೇಕು", food: "ನನಗೆ ಆಹಾರ ಬೇಕು",
-    doctor: "ನನಗೆ ವೈದ್ಯರು ಬೇಕು", medicine: "ನನಗೆ ಔಷಧಿ ಬೇಕು",
-    help: "ನನಗೆ ಸಹಾಯ ಬೇಕು", emergency: "ತುರ್ತು ಸಹಾಯ",
-    custom: "ಇತರ ವಿನಂತಿ", placeholder: "ನಿಮ್ಮ ವಿನಂತಿಯನ್ನು ಬರೆಯಿರಿ...",
-    send: "ವಿನಂತಿ ಕಳುಹಿಸಿ", requestSent: "ನಿಮ್ಮ ವಿನಂತಿಯನ್ನು ಕಳುಹಿಸಲಾಗಿದೆ!",
-    waiting: "ಸಿಬ್ಬಂದಿಯ ಉತ್ತರಕ್ಕಾಗಿ ಕಾಯಲಾಗುತ್ತಿದೆ...",
-    response: "ಸಿಬ್ಬಂದಿಯ ಉತ್ತರ", understood: "ನನಗೆ ಅರ್ಥವಾಯಿತು",
-    repeat: "ದಯವಿಟ್ಟು ಮತ್ತೊಮ್ಮೆ ಹೇಳಿ", needHelp: "ನನಗೆ ಇನ್ನಷ್ಟು ಸಹಾಯ ಬೇಕು",
-    confirmation: "ನಿಮಗೆ ಉತ್ತರ ಅರ್ಥವಾಯಿತೇ?",
-    back: "ಮುಖ್ಯ ಪುಟಕ್ಕೆ ಹಿಂತಿರುಗಿ", speak: "ಕೇಳಿ",
-    voice: "ನಿಮ್ಮ ವಿನಂತಿಯನ್ನು ಮಾತನಾಡಿ", listening: "ಕೇಳಲಾಗುತ್ತಿದೆ...",
-    selectLanguage: "ನಿಮ್ಮ ಭಾಷೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ",
-    thankyou: "ಧನ್ಯವಾದಗಳು! ನಿಮ್ಮ ಉತ್ತರವನ್ನು ದಾಖಲಿಸಲಾಗಿದೆ.",
-    noResponse: "ಇನ್ನೂ ಉತ್ತರ ಬಂದಿಲ್ಲ. ದಯವಿಟ್ಟು ಕಾಯಿರಿ.",
-    selected: "ನಿಮ್ಮ ವಿನಂತಿ",
-    sending: "ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ...",
-    error: "ವಿನಂತಿಯನ್ನು ಕಳುಹಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
-  }
-};
+const POLL_INTERVAL_MS = 2500;
 
 const requests = [
   { id: "water", icon: Droplets, color: "#dff3ff", foreground: "#0878bb" },
@@ -90,159 +32,476 @@ const requests = [
   { id: "emergency", icon: Heart, color: "#ffdddd", foreground: "#d33b3b" }
 ];
 
-const languages = [
-  { id: "en", name: "English", native: "English" },
-  { id: "hi", name: "Hindi", native: "हिंदी" },
-  { id: "kn", name: "Kannada", native: "ಕನ್ನಡ" }
-];
-
 function PatientApp() {
-  const [language, setLanguage] = useState("en");
+  const {
+    language,
+    setLanguage,
+    speak,
+    stopSpeaking,
+    audioAssistance,
+    speechMode,
+    voiceControls,
+    hearingMode,
+    onboardingCompleted,
+    completeOnboarding,
+    speechSupported,
+    speechRecognitionSupported,
+    voiceAvailableForLanguage,
+    isVoiceAvailableFor,
+    isSpeaking,
+    speechError,
+    activeAccessibilityModes
+  } = useAccessibility();
+
   const [request, setRequest] = useState("");
   const [custom, setCustom] = useState("");
-  const [response, setResponse] = useState("");
+  const [pendingMessage, setPendingMessage] = useState("");
+  const [submittedMessage, setSubmittedMessage] = useState("");
+  const [response, setResponse] = useState(null);
+  const [handledResponseId, setHandledResponseId] = useState("");
   const [screen, setScreen] = useState("home");
   const [status, setStatus] = useState("");
   const [listening, setListening] = useState(false);
+  const [listeningCommand, setListeningCommand] = useState(false);
+  const [voiceFeedback, setVoiceFeedback] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState("");
+  const [announcement, setAnnouncement] = useState("");
   const [sessionId, setSessionId] = useState("");
+  const [messageId, setMessageId] = useState("");
+  const [showA11yPanel, setShowA11yPanel] = useState(false);
 
-  const t = translations[language];
+  const hasNavigatedRef = useRef(false);
+  const prevScreenRef = useRef("home");
+  const prevOnboardingRef = useRef(onboardingCompleted);
+  const onboardingHeadingRef = useRef(null);
+  const homeHeadingRef = useRef(null);
+  const confirmHeadingRef = useRef(null);
+  const waitingHeadingRef = useRef(null);
+  const completeHeadingRef = useRef(null);
+  const a11yHeadingRef = useRef(null);
 
-  function speak(text) {
-    if (!("speechSynthesis" in window)) {
-      alert("Speech is not supported in this browser.");
-      return;
-    }
+  const t = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.keys(UI_TRANSLATIONS.en.patient).map((key) => [
+          key,
+          translate(language, "patient", key)
+        ])
+      ),
+    [language]
+  );
 
-    if (!text) return;
+  const announce = (msg) => {
+    setAnnouncement("");
+    requestAnimationFrame(() => setAnnouncement(msg));
+  };
 
-    window.speechSynthesis.cancel();
-
-    const speech = new SpeechSynthesisUtterance(text);
-    speech.lang =
-      language === "hi" ? "hi-IN" :
-      language === "kn" ? "kn-IN" : "en-IN";
-
-    speech.rate = 0.85;
-    window.speechSynthesis.speak(speech);
+  function getSelectedMessage() {
+    if (request === "custom") return custom.trim();
+    return request ? t[request] : "";
   }
 
-  function startVoiceInput() {
+  function startSpeechRecognition(onTranscript, setActiveFlag) {
     const SpeechRecognition =
       window.SpeechRecognition || window.webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
-      alert("Voice input is not supported in this browser. Please type your request.");
+      setError(t.voiceUnsupported);
+      announce(t.voiceUnsupported);
       return;
     }
 
     const recognition = new SpeechRecognition();
-
     recognition.lang =
       language === "hi" ? "hi-IN" :
       language === "kn" ? "kn-IN" : "en-IN";
 
-    recognition.onstart = () => setListening(true);
-    recognition.onend = () => setListening(false);
-    recognition.onerror = () => setListening(false);
+    recognition.onstart = () => setActiveFlag(true);
+    recognition.onend = () => setActiveFlag(false);
+    recognition.onerror = () => setActiveFlag(false);
 
     recognition.onresult = (event) => {
-      setCustom(event.results[0][0].transcript);
-      setRequest("custom");
-      setError("");
+      const transcript = event.results?.[0]?.[0]?.transcript?.trim() || "";
+      if (transcript) {
+        onTranscript(transcript);
+      }
     };
 
     recognition.start();
+  }
+
+  function startVoiceInput() {
+    startSpeechRecognition((transcript) => {
+      setCustom(transcript);
+      setRequest("custom");
+      setError("");
+      announce(`${t.selected}: ${transcript}`);
+    }, setListening);
+  }
+
+  function handleOnboardingChoice(choice) {
+    hasNavigatedRef.current = true;
+    setError("");
+    setVoiceFeedback("");
+
+    if (choice === "yes") {
+      completeOnboarding({ audioAssistance: true });
+      announce(t.yesAudio);
+      if (!hearingMode) {
+        speak(t.yesAudio);
+      }
+    } else if (choice === "no") {
+      completeOnboarding({ audioAssistance: false });
+      announce(t.noAudio);
+    } else if (choice === "customize") {
+      completeOnboarding({});
+      setShowA11yPanel(true);
+      announce(t.customizeA11y);
+    } else {
+      completeOnboarding({});
+      announce(t.skipSetup);
+    }
+  }
+
+  function startOnboardingVoice() {
+    startSpeechRecognition((transcript) => {
+      const text = transcript.toLowerCase();
+      setVoiceFeedback(`${t.voiceHeard}: "${transcript}"`);
+
+      if (/(emergency|urgent|तत्काल|ತುರ್ತು)/.test(text)) {
+        submitRequest(t.emergency);
+      } else if (/(customize|setting|सुगम्यता|ಪ್ರವೇಶ)/.test(text)) {
+        handleOnboardingChoice("customize");
+      } else if (/(skip|छोड़|ಬಿಟ್ಟು)/.test(text)) {
+        handleOnboardingChoice("skip");
+      } else if (/(yes|enable|audio|हाँ|हा|ಹೌದು)/.test(text)) {
+        handleOnboardingChoice("yes");
+      } else if (/(no|without|नहीं|नही|ಇಲ್ಲ)/.test(text)) {
+        handleOnboardingChoice("no");
+      } else {
+        setVoiceFeedback(t.voiceUnrecognized);
+        announce(t.voiceUnrecognized);
+      }
+    }, setListeningCommand);
+  }
+
+  function handleVoiceCommand() {
+    startSpeechRecognition((transcript) => {
+      const text = transcript.toLowerCase();
+      setVoiceFeedback(`${t.voiceHeard}: "${transcript}"`);
+      setError("");
+
+      if (screen === "confirm") {
+        if (/(confirm|send|yes|पुष्टि|भेज|हाँ|ಖಚಿತ|ಕಳುಹಿಸ|ಹೌದು)/.test(text)) {
+          submitRequest(pendingMessage);
+          return;
+        }
+        if (/(back|change|edit|cancel|वापस|बदल|ಹಿಂದೆ|ಬದಲ)/.test(text)) {
+          hasNavigatedRef.current = true;
+          setScreen("home");
+          return;
+        }
+      } else if (screen === "waiting" && response) {
+        if (/(understood|समझ|ಅರ್ಥ)/.test(text)) {
+          submitConfirmation("understood");
+          return;
+        }
+        if (/(repeat|दोहरा|ಮತ್ತೆ)/.test(text)) {
+          submitConfirmation("repeat");
+          return;
+        }
+        if (/(help|मदद|ಸಹಾಯ)/.test(text)) {
+          submitConfirmation("help");
+          return;
+        }
+      } else if (screen === "home") {
+        if (/(emergency|urgent|तत्काल|ತುರ್ತು)/.test(text)) {
+          selectRequest("emergency");
+          return;
+        }
+        if (/(doctor|डॉक्टर|ವೈದ್ಯ)/.test(text)) {
+          selectRequest("doctor");
+          return;
+        }
+        if (/(water|पानी|ನೀರು)/.test(text)) {
+          selectRequest("water");
+          return;
+        }
+        if (/(food|खाना|ಆಹಾರ)/.test(text)) {
+          selectRequest("food");
+          return;
+        }
+        if (/(medicine|दवा|ಔಷಧ)/.test(text)) {
+          selectRequest("medicine");
+          return;
+        }
+        if (/(help|मदद|ಸಹಾಯ)/.test(text)) {
+          selectRequest("help");
+          return;
+        }
+        if (/(send|next|confirm|भेज|ಕಳುಹಿಸ)/.test(text)) {
+          reviewRequest();
+          return;
+        }
+
+        setCustom(transcript);
+        setRequest("custom");
+        announce(`${t.selected}: ${transcript}`);
+        return;
+      }
+
+      setVoiceFeedback(t.voiceUnrecognized);
+      announce(t.voiceUnrecognized);
+    }, setListeningCommand);
   }
 
   function selectRequest(id) {
     setRequest(id);
     setCustom("");
     setError("");
+    announce(`${t.selected}: ${t[id]}`);
+    if ((speechMode || audioAssistance) && !hearingMode) {
+      speak(t[id]);
+    }
+  }
+
+  function reviewRequest() {
+    const message = getSelectedMessage();
+    if (!message) {
+      setError(t.emptyRequest);
+      announce(t.emptyRequest);
+      return;
+    }
+
+    hasNavigatedRef.current = true;
+    setError("");
+    setVoiceFeedback("");
+    setPendingMessage(message);
+    setScreen("confirm");
+    announce(`${t.confirmRequestTitle}: ${message}`);
+    if (audioAssistance && !hearingMode) {
+      speak(`${t.confirmRequestTitle}. ${message}`);
+    }
   }
 
   // Send patient request to backend
-  async function submitRequest() {
-    const message =
-      request === "custom"
-        ? custom.trim()
-        : request
-          ? t[request]
-          : "";
+  async function submitRequest(messageOverride) {
+    const message = (messageOverride || pendingMessage || getSelectedMessage()).trim();
 
     if (!message) {
-      alert("Please select or enter a request.");
+      setError(t.emptyRequest);
+      announce(t.emptyRequest);
       return;
     }
 
     if (submitting) return;
 
+    hasNavigatedRef.current = true;
     setSubmitting(true);
     setError("");
 
-    const newSessionId = "session-" + Date.now();
+    const activeSessionId = sessionId || "session-" + Date.now();
 
     try {
-      const result = await fetch(API_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          sessionId: newSessionId,
-          message: message,
-          language: language,
-          accessibilityMode: []
-        })
+      const created = await createPatientRequest({
+        sessionId: activeSessionId,
+        message,
+        language,
+        accessibilityMode: activeAccessibilityModes
       });
 
-      const data = await result.json().catch(() => ({}));
-
-      if (!result.ok) {
-        throw new Error(
-          data.message || data.error || t.error
-        );
-      }
-
-      setSessionId(newSessionId);
-      setRequest(message);
-      setResponse("");
-      setStatus("pending");
+      const finalMsg = created.message || message;
+      setSessionId(created.sessionId || activeSessionId);
+      setMessageId(created.id);
+      setSubmittedMessage(finalMsg);
+      setPendingMessage("");
+      setResponse(null);
+      setHandledResponseId("");
+      setStatus(created.status || "pending");
       setScreen("waiting");
-
+      announce(`${t.requestSent} ${t.selected}: ${finalMsg}`);
+      if (audioAssistance && !hearingMode) {
+        speak(`${t.requestSent}. ${t.selected}: ${finalMsg}`);
+      }
     } catch (err) {
       console.error("Request submission error:", err);
-      setError(err.message || t.error);
-
+      const errMsg = err.message || t.error;
+      setError(errMsg);
+      announce(errMsg);
     } finally {
       setSubmitting(false);
     }
   }
 
-  function submitConfirmation(value) {
-    setStatus(value);
-    setScreen("complete");
+  useEffect(() => {
+    if (screen !== "waiting" || !sessionId || !messageId || response) {
+      return undefined;
+    }
+
+    const controller = new AbortController();
+
+    async function pollResponses() {
+      try {
+        const items = await fetchStaffResponses(sessionId, {
+          signal: controller.signal
+        });
+
+        const matching = items.filter((item) => item.messageId === messageId);
+        const latest = matching[matching.length - 1];
+
+        if (latest && latest.id !== handledResponseId) {
+          setResponse(latest);
+          setStatus("awaiting_confirmation");
+          setError("");
+          announce(`${t.response}: ${latest.message}`);
+          if (audioAssistance && !hearingMode) {
+            speak(latest.message, latest.language || language);
+          }
+        }
+      } catch (err) {
+        if (err.name === "AbortError") return;
+        console.error("Response polling error:", err);
+        setError(err.message || t.error);
+      }
+    }
+
+    pollResponses();
+    const intervalId = setInterval(pollResponses, POLL_INTERVAL_MS);
+
+    return () => {
+      controller.abort();
+      clearInterval(intervalId);
+    };
+  }, [
+    screen,
+    sessionId,
+    messageId,
+    response,
+    handledResponseId,
+    audioAssistance,
+    hearingMode,
+    language,
+    speak,
+    t.error,
+    t.response
+  ]);
+
+  async function submitConfirmation(value) {
+    if (!messageId || confirming) return;
+
+    hasNavigatedRef.current = true;
+    setConfirming(true);
+    setError("");
+
+    try {
+      const updated = await confirmPatientResponse({
+        messageId,
+        status: value
+      });
+
+      if (response?.id) {
+        setHandledResponseId(response.id);
+      }
+
+      const nextStatus = updated.status || value;
+      setStatus(nextStatus);
+
+      if (value === "repeat") {
+        setResponse(null);
+        announce(t.waiting);
+        if (audioAssistance && !hearingMode) {
+          speak(t.waiting);
+        }
+      } else {
+        setScreen("complete");
+        const doneMsg = value === "help" ? t.helpRecorded : t.thankyou;
+        announce(doneMsg);
+        if (audioAssistance && !hearingMode) {
+          speak(doneMsg);
+        }
+      }
+    } catch (err) {
+      console.error("Confirmation error:", err);
+      const errMsg = err.message || t.error;
+      setError(errMsg);
+      announce(errMsg);
+    } finally {
+      setConfirming(false);
+    }
   }
 
   function reset() {
+    hasNavigatedRef.current = true;
+    stopSpeaking();
     setRequest("");
     setCustom("");
-    setResponse("");
+    setPendingMessage("");
+    setSubmittedMessage("");
+    setResponse(null);
+    setHandledResponseId("");
     setStatus("");
     setError("");
+    setVoiceFeedback("");
     setSessionId("");
+    setMessageId("");
     setScreen("home");
+    announce(t.welcome);
   }
+
+  useEffect(() => {
+    if (!hasNavigatedRef.current) {
+      prevScreenRef.current = screen;
+      prevOnboardingRef.current = onboardingCompleted;
+      return;
+    }
+
+    const screenChanged = prevScreenRef.current !== screen;
+    const onboardingChanged = prevOnboardingRef.current !== onboardingCompleted;
+
+    prevScreenRef.current = screen;
+    prevOnboardingRef.current = onboardingCompleted;
+
+    if (!screenChanged && !onboardingChanged) return;
+
+    requestAnimationFrame(() => {
+      if (screen === "home" && !onboardingCompleted) {
+        onboardingHeadingRef.current?.focus();
+      } else if (screen === "home") {
+        homeHeadingRef.current?.focus();
+      } else if (screen === "confirm") {
+        confirmHeadingRef.current?.focus();
+      } else if (screen === "waiting") {
+        waitingHeadingRef.current?.focus();
+      } else if (screen === "complete") {
+        completeHeadingRef.current?.focus();
+      }
+    });
+  }, [screen, onboardingCompleted]);
+
+  useEffect(() => {
+    if (showA11yPanel) {
+      requestAnimationFrame(() => {
+        a11yHeadingRef.current?.focus();
+      });
+    }
+  }, [showA11yPanel]);
 
   return (
     <div className="app">
+      <a href="#main-content" className="skip-link">
+        {t.skipToContent}
+      </a>
+
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </div>
 
       <header className="topbar">
         <div className="brand">
           <div className="brand-icon">
-            <Heart size={25} />
+            <Heart size={25} aria-hidden="true" />
           </div>
 
           <div>
@@ -251,33 +510,228 @@ function PatientApp() {
           </div>
         </div>
 
-        <div className="language-picker">
-          <Languages size={19} />
-
-          <select
-            value={language}
-            onChange={(e) => setLanguage(e.target.value)}
-            aria-label={t.selectLanguage}
+        <div className="topbar-actions">
+          <button
+            type="button"
+            className="a11y-trigger"
+            onClick={() => setShowA11yPanel((prev) => !prev)}
+            aria-expanded={showA11yPanel}
+            aria-controls="patient-a11y-panel"
           >
-            {languages.map((lang) => (
-              <option key={lang.id} value={lang.id}>
-                {lang.native}
-              </option>
-            ))}
-          </select>
+            <Accessibility size={19} aria-hidden="true" />
+            <span>{t.accessibility}</span>
+          </button>
+
+          <div className="language-picker">
+            <Languages size={19} aria-hidden="true" />
+
+            <select
+              value={language}
+              onChange={(e) => {
+                setLanguage(e.target.value);
+                announce(e.target.options[e.target.selectedIndex].text);
+              }}
+              aria-label={t.selectLanguage}
+            >
+              {SUPPORTED_LANGUAGES.map((lang) => (
+                <option key={lang.code} value={lang.code}>
+                  {lang.nativeName}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </header>
 
-      <main className="main-content">
+      <main id="main-content" className="main-content" tabIndex={-1}>
+        {showA11yPanel && (
+          <div className="a11y-drawer">
+            <AccessibilityPanel
+              id="patient-a11y-panel"
+              headingRef={a11yHeadingRef}
+              onReplayOnboarding={() => {
+                hasNavigatedRef.current = true;
+                setShowA11yPanel(false);
+                setScreen("home");
+                if (audioAssistance && !hearingMode) {
+                  speak(`${t.onboardingTitle}. ${t.onboardingQuestion}`);
+                }
+              }}
+            />
+          </div>
+        )}
+
+        {(speechMode || hearingMode || voiceControls) && (
+          <div className="visual-alert-banner" role="status" aria-live="polite">
+            {speechMode && <p>{t.speechActive}</p>}
+            {hearingMode && <p>{t.hearingActive}</p>}
+            {voiceControls && <p>{t.voiceControlsActive}</p>}
+          </div>
+        )}
+
+        {voiceControls && (screen === "home" || screen === "confirm" || (screen === "waiting" && response)) && (
+          <section className="voice-command-bar" aria-label={t.voiceControlsActive}>
+            {speechRecognitionSupported ? (
+              <>
+                <div className="voice-command-row">
+                  <button
+                    type="button"
+                    className="voice-button"
+                    onClick={handleVoiceCommand}
+                  >
+                    {listeningCommand ? <MicOff size={20} aria-hidden="true" /> : <Mic size={20} aria-hidden="true" />}
+                    <span>{listeningCommand ? t.listening : t.voiceCommandButton}</span>
+                  </button>
+
+                  {voiceFeedback && (
+                    <p role="status" className="voice-feedback">
+                      {voiceFeedback}
+                    </p>
+                  )}
+                </div>
+                <p className="voice-command-hint">{t.voiceCommandHint}</p>
+              </>
+            ) : (
+              <p role="status" className="voice-command-hint">
+                {t.voiceUnsupported}
+              </p>
+            )}
+          </section>
+        )}
+
+        {speechError && (
+          <p className="a11y-inline-status" role="status">
+            {speechError}
+          </p>
+        )}
 
         {screen === "home" && (
+          <section className="emergency-bypass" aria-label={t.emergency}>
+            <button
+              type="button"
+              className="emergency-bypass-button"
+              onClick={() => submitRequest(t.emergency)}
+              disabled={submitting}
+            >
+              <AlertTriangle size={22} aria-hidden="true" />
+              <span>{t.emergencyBypass}</span>
+            </button>
+          </section>
+        )}
+
+        {screen === "home" && !onboardingCompleted && (
+          <>
+            <section
+              className="onboarding-card"
+              aria-labelledby="onboarding-heading"
+            >
+              <div className="welcome-icon">
+                <Accessibility size={37} aria-hidden="true" />
+              </div>
+
+              <h2 id="onboarding-heading" ref={onboardingHeadingRef} tabIndex={-1}>
+                {t.onboardingTitle}
+              </h2>
+
+              <p className="onboarding-question">{t.onboardingQuestion}</p>
+              <p className="onboarding-hint">{t.onboardingHint}</p>
+
+              <div className="onboarding-audio-actions">
+                <button
+                  type="button"
+                  className="listen-button"
+                  onClick={() =>
+                    speak(`${t.onboardingTitle}. ${t.onboardingQuestion} ${t.onboardingChoicesCue}`)
+                  }
+                >
+                  <Volume2 size={19} aria-hidden="true" /> {t.listenInstructions}
+                </button>
+
+                {isSpeaking && (
+                  <button
+                    type="button"
+                    className="listen-button"
+                    onClick={stopSpeaking}
+                  >
+                    {t.stopSpeaking}
+                  </button>
+                )}
+
+                {speechRecognitionSupported && (
+                  <button
+                    type="button"
+                    className="voice-button"
+                    onClick={startOnboardingVoice}
+                  >
+                    {listeningCommand ? <MicOff size={19} aria-hidden="true" /> : <Mic size={19} aria-hidden="true" />}
+                    <span>{listeningCommand ? t.listening : t.answerByVoice}</span>
+                  </button>
+                )}
+              </div>
+
+              {!speechRecognitionSupported && (
+                <p role="status" className="a11y-inline-note">
+                  {t.voiceUnsupported}
+                </p>
+              )}
+
+              {voiceFeedback && !voiceControls && (
+                <p role="status" className="voice-feedback">
+                  {voiceFeedback}
+                </p>
+              )}
+
+              {(!speechSupported || !voiceAvailableForLanguage) && (
+                <p role="status" className="a11y-inline-note">
+                  {!speechSupported ? t.speechUnavailable : t.voiceUnavailableForLang}
+                </p>
+              )}
+
+              <div className="onboarding-choices">
+                <button
+                  type="button"
+                  className="onboarding-choice primary"
+                  onClick={() => handleOnboardingChoice("yes")}
+                >
+                  {t.yesAudio}
+                </button>
+
+                <button
+                  type="button"
+                  className="onboarding-choice"
+                  onClick={() => handleOnboardingChoice("no")}
+                >
+                  {t.noAudio}
+                </button>
+
+                <button
+                  type="button"
+                  className="onboarding-choice"
+                  onClick={() => handleOnboardingChoice("customize")}
+                >
+                  {t.customizeA11y}
+                </button>
+
+                <button
+                  type="button"
+                  className="onboarding-choice subtle"
+                  onClick={() => handleOnboardingChoice("skip")}
+                >
+                  {t.skipSetup}
+                </button>
+              </div>
+            </section>
+          </>
+        )}
+
+        {screen === "home" && onboardingCompleted && (
           <>
             <section className="welcome">
               <div className="welcome-icon">
-                <Accessibility size={37} />
+                <Accessibility size={37} aria-hidden="true" />
               </div>
 
-              <h2>{t.welcome}</h2>
+              <h2 ref={homeHeadingRef} tabIndex={-1}>{t.welcome}</h2>
               <p>{t.choose}</p>
             </section>
 
@@ -286,39 +740,39 @@ function PatientApp() {
                 const Icon = item.icon;
 
                 return (
-                  <button
-                    key={item.id}
-                    className={`request-card ${
-                      request === item.id ? "selected" : ""
-                    }`}
-                    onClick={() => selectRequest(item.id)}
-                    aria-pressed={request === item.id}
-                  >
-                    <span
-                      className="request-icon"
-                      style={{
-                        backgroundColor: item.color,
-                        color: item.foreground
-                      }}
+                  <div key={item.id} className="request-card-item">
+                    <button
+                      type="button"
+                      className={`request-card ${
+                        request === item.id ? "selected" : ""
+                      }`}
+                      onClick={() => selectRequest(item.id)}
+                      aria-pressed={request === item.id}
                     >
-                      <Icon size={39} strokeWidth={1.9} />
-                    </span>
+                      <span
+                        className="request-icon"
+                        style={{
+                          backgroundColor: item.color,
+                          color: item.foreground
+                        }}
+                      >
+                        <Icon size={39} strokeWidth={1.9} aria-hidden="true" />
+                      </span>
 
-                    <span className="request-label">
-                      {t[item.id]}
-                    </span>
+                      <span className="request-label">
+                        {t[item.id]}
+                      </span>
+                    </button>
 
-                    <span
+                    <button
+                      type="button"
                       className="card-speak"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        speak(t[item.id]);
-                      }}
+                      onClick={() => speak(t[item.id])}
                       aria-label={`${t.speak}: ${t[item.id]}`}
                     >
-                      <Volume2 size={18} />
-                    </span>
-                  </button>
+                      <Volume2 size={18} aria-hidden="true" />
+                    </button>
+                  </div>
                 );
               })}
             </section>
@@ -339,31 +793,41 @@ function PatientApp() {
 
               <div className="custom-actions">
                 <button
+                  type="button"
                   className="voice-button"
                   onClick={startVoiceInput}
+                  disabled={!speechRecognitionSupported}
                 >
-                  {listening ? <MicOff size={20} /> : <Mic size={20} />}
+                  {listening ? <MicOff size={20} aria-hidden="true" /> : <Mic size={20} aria-hidden="true" />}
                   {listening ? t.listening : t.voice}
                 </button>
 
                 <button
+                  type="button"
                   className="listen-button"
                   onClick={() => speak(custom)}
                   disabled={!custom.trim()}
                 >
-                  <Volume2 size={19} /> {t.speak}
+                  <Volume2 size={19} aria-hidden="true" /> {t.speak}
                 </button>
               </div>
+
+              {!speechRecognitionSupported && (
+                <p role="status" className="a11y-inline-note">
+                  {t.voiceUnsupported}
+                </p>
+              )}
             </section>
 
             <button
+              type="button"
               className="submit-button"
-              onClick={submitRequest}
+              onClick={reviewRequest}
               disabled={
                 (!request && !custom.trim()) || submitting
               }
             >
-              <Send size={21} />
+              <Send size={21} aria-hidden="true" />
               {submitting ? t.sending : t.send}
             </button>
 
@@ -382,57 +846,209 @@ function PatientApp() {
           </>
         )}
 
-        {screen === "waiting" && (
-          <section className="status-panel">
+        {screen === "confirm" && (
+          <section className="status-panel confirm-panel" aria-labelledby="confirm-heading">
             <div className="status-icon">
-              <MessageCircle size={42} />
+              <Send size={40} aria-hidden="true" />
             </div>
 
-            <h2>{t.requestSent}</h2>
+            <h2 id="confirm-heading" ref={confirmHeadingRef} tabIndex={-1}>
+              {t.confirmRequestTitle}
+            </h2>
 
-            <p className="request-summary">
-              {t.selected}: {request}
+            <p className="confirm-hint">{t.confirmRequestHint}</p>
+
+            <p className="request-summary confirm-preview">
+              {t.selected}: <strong>{pendingMessage}</strong>
             </p>
 
-            <button
-              className="listen-button"
-              onClick={() => speak(request)}
-            >
-              <Volume2 size={20} /> {t.speak}
-            </button>
+            <div className="waiting-actions">
+              <button
+                type="button"
+                className="listen-button"
+                onClick={() => speak(pendingMessage)}
+              >
+                <Volume2 size={20} aria-hidden="true" /> {t.speak}
+              </button>
+
+              {isSpeaking && (
+                <button
+                  type="button"
+                  className="listen-button"
+                  onClick={stopSpeaking}
+                >
+                  {t.stopSpeaking}
+                </button>
+              )}
+            </div>
+
+            {error && (
+              <p
+                role="alert"
+                style={{
+                  color: "#d33b3b",
+                  textAlign: "center",
+                  marginTop: "12px"
+                }}
+              >
+                {error}
+              </p>
+            )}
+
+            <div className="confirm-actions">
+              <button
+                type="button"
+                className="submit-button"
+                onClick={() => submitRequest(pendingMessage)}
+                disabled={submitting}
+              >
+                <Send size={21} aria-hidden="true" />
+                {submitting ? t.sending : t.confirmAndSend}
+              </button>
+
+              <button
+                type="button"
+                className="secondary-action-button"
+                onClick={() => {
+                  hasNavigatedRef.current = true;
+                  setScreen("home");
+                }}
+                disabled={submitting}
+              >
+                <ArrowLeft size={20} aria-hidden="true" />
+                {t.backToEdit}
+              </button>
+            </div>
+          </section>
+        )}
+
+        {screen === "waiting" && (
+          <section className="status-panel" aria-labelledby="waiting-heading">
+            <div className="status-icon">
+              <MessageCircle size={42} aria-hidden="true" />
+            </div>
+
+            <h2 id="waiting-heading" ref={waitingHeadingRef} tabIndex={-1}>
+              {t.requestSent}
+            </h2>
+
+            <p className="request-summary">
+              {t.selected}: {submittedMessage}
+            </p>
+
+            <div className="waiting-actions">
+              <button
+                type="button"
+                className="listen-button"
+                onClick={() => speak(submittedMessage)}
+              >
+                <Volume2 size={20} aria-hidden="true" /> {t.speak}
+              </button>
+
+              {isSpeaking && (
+                <button
+                  type="button"
+                  className="listen-button"
+                  onClick={stopSpeaking}
+                >
+                  {t.stopSpeaking}
+                </button>
+              )}
+            </div>
+
+            {error && (
+              <p
+                role="alert"
+                style={{
+                  color: "#d33b3b",
+                  textAlign: "center",
+                  marginTop: "12px"
+                }}
+              >
+                {error}
+              </p>
+            )}
 
             {response ? (
-              <div className="staff-response">
-                <h3>{t.response}</h3>
-                <p>{response}</p>
+              <div className="staff-response" aria-live="polite">
+                {hearingMode && (
+                  <p className="visual-response-badge" role="status">
+                    {t.visualAlert}
+                  </p>
+                )}
 
-                <button
-                  className="listen-button"
-                  onClick={() => speak(response)}
-                >
-                  <Volume2 size={20} /> {t.speak}
-                </button>
+                <h3>{t.response}</h3>
+                <p>{response.message}</p>
+                {response.language && (
+                  <p className="demo-note">
+                    {t.responseLanguageLabel}:{" "}
+                    {getLanguageDisplayName(response.language, language)}
+                  </p>
+                )}
+
+                {(!speechSupported || !isVoiceAvailableFor(response.language || language)) && (
+                  <p role="status" className="a11y-inline-note">
+                    {!speechSupported
+                      ? translate(response.language || language, "accessibility", "speechUnavailable")
+                      : translate(response.language || language, "accessibility", "voiceUnavailableForLang")}
+                  </p>
+                )}
+
+                <div className="waiting-actions">
+                  <button
+                    type="button"
+                    className="listen-button"
+                    onClick={() => speak(response.message, response.language || language)}
+                  >
+                    <Volume2 size={20} aria-hidden="true" /> {t.speak}
+                  </button>
+
+                  {isSpeaking && (
+                    <button
+                      type="button"
+                      className="listen-button"
+                      onClick={stopSpeaking}
+                    >
+                      {t.stopSpeaking}
+                    </button>
+                  )}
+                </div>
 
                 <h3>{t.confirmation}</h3>
 
                 <div className="confirmation-actions">
-                  <button onClick={() => submitConfirmation("understood")}>
-                    <CheckCircle2 /> {t.understood}
+                  <button
+                    type="button"
+                    onClick={() => submitConfirmation("understood")}
+                    disabled={confirming}
+                  >
+                    <CheckCircle2 aria-hidden="true" /> {t.understood}
                   </button>
 
-                  <button onClick={() => submitConfirmation("repeat")}>
-                    <RotateCcw /> {t.repeat}
+                  <button
+                    type="button"
+                    onClick={() => submitConfirmation("repeat")}
+                    disabled={confirming}
+                  >
+                    <RotateCcw aria-hidden="true" /> {t.repeat}
                   </button>
 
-                  <button onClick={() => submitConfirmation("help")}>
-                    <HelpCircle /> {t.needHelp}
+                  <button
+                    type="button"
+                    onClick={() => submitConfirmation("help")}
+                    disabled={confirming}
+                  >
+                    <HelpCircle aria-hidden="true" /> {t.needHelp}
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="waiting-message">
-                <div className="loader" />
+              <div className="waiting-message" role="status" aria-live="polite">
+                <div className="loader" aria-hidden="true" />
                 <p>{t.waiting}</p>
+                {status === "repeat_requested" && (
+                  <p className="demo-note">{t.repeat}</p>
+                )}
                 <p className="demo-note">{t.noResponse}</p>
               </div>
             )}
@@ -440,15 +1056,17 @@ function PatientApp() {
         )}
 
         {screen === "complete" && (
-          <section className="status-panel">
+          <section className="status-panel" aria-labelledby="complete-heading">
             <div className="status-icon success-icon">
-              <CheckCircle2 size={48} />
+              <CheckCircle2 size={48} aria-hidden="true" />
             </div>
 
-            <h2>{t.thankyou}</h2>
+            <h2 id="complete-heading" ref={completeHeadingRef} tabIndex={-1}>
+              {status === "help_requested" ? t.helpRecorded : t.thankyou}
+            </h2>
 
-            <button className="submit-button" onClick={reset}>
-              <Home size={21} /> {t.back}
+            <button type="button" className="submit-button" onClick={reset}>
+              <Home size={21} aria-hidden="true" /> {t.back}
             </button>
           </section>
         )}
@@ -456,7 +1074,7 @@ function PatientApp() {
       </main>
 
       <footer className="footer">
-        <Heart size={16} /> SwarSetu — Communication for Everyone
+        <Heart size={16} aria-hidden="true" /> {t.footerText}
       </footer>
 
     </div>

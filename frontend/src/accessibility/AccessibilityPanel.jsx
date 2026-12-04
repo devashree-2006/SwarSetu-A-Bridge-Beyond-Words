@@ -7,7 +7,11 @@ import {
 
 import "./accessibility.css";
 
-export function AccessibilityPanel() {
+export function AccessibilityPanel({
+  id = "a11y-panel",
+  headingRef = null,
+  onReplayOnboarding
+}) {
   const {
     language,
     setLanguage,
@@ -18,18 +22,36 @@ export function AccessibilityPanel() {
     setHighContrast,
     reduceMotion,
     setReduceMotion,
+    audioAssistance,
+    setAudioAssistance,
+    speechMode,
+    setSpeechMode,
+    voiceControls,
+    setVoiceControls,
+    hearingMode,
+    setHearingMode,
+    replayOnboarding,
+    speechSupported,
+    speechRecognitionSupported,
+    voiceAvailableForLanguage,
     isSpeaking,
     stopSpeaking,
     speechError,
     t
   } = useAccessibility();
 
+  const handleReplay = () => {
+    replayOnboarding();
+    onReplayOnboarding?.();
+  };
+
   return (
     <section
+      id={id}
       className="a11y-panel"
       aria-labelledby="a11y-heading"
     >
-      <h2 id="a11y-heading">
+      <h2 id="a11y-heading" ref={headingRef} tabIndex={-1}>
         {t("accessibilityTitle")}
       </h2>
 
@@ -95,18 +117,77 @@ export function AccessibilityPanel() {
         <span>{t("reduceMotion")}</span>
       </label>
 
-      {isSpeaking && (
-        <button
-          type="button"
-          className="a11y-stop"
-          onClick={stopSpeaking}
-        >
-          {t("stopReading")}
-        </button>
+      <label className="a11y-toggle">
+        <input
+          type="checkbox"
+          checked={audioAssistance}
+          onChange={e => setAudioAssistance(e.target.checked)}
+        />
+        <span>{t("audioAssistance")}</span>
+      </label>
+
+      <label className="a11y-toggle">
+        <input
+          type="checkbox"
+          checked={speechMode}
+          onChange={e => setSpeechMode(e.target.checked)}
+        />
+        <span>{t("speechMode")}</span>
+      </label>
+
+      <label className="a11y-toggle">
+        <input
+          type="checkbox"
+          checked={voiceControls}
+          disabled={!speechRecognitionSupported && !voiceControls}
+          onChange={e => setVoiceControls(e.target.checked)}
+        />
+        <span>{t("voiceControls")}</span>
+      </label>
+
+      <label className="a11y-toggle">
+        <input
+          type="checkbox"
+          checked={hearingMode}
+          onChange={e => setHearingMode(e.target.checked)}
+        />
+        <span>{t("hearingMode")}</span>
+      </label>
+
+      {(!speechSupported || !voiceAvailableForLanguage) && (
+        <p role="status" className="a11y-voice-note">
+          {!speechSupported ? t("speechUnavailable") : t("voiceUnavailableForLang")}
+        </p>
       )}
 
+      {!speechRecognitionSupported && (
+        <p role="status" className="a11y-voice-note">
+          {t("voiceInputUnavailable")}
+        </p>
+      )}
+
+      <div className="a11y-panel-actions">
+        {isSpeaking && (
+          <button
+            type="button"
+            className="a11y-stop"
+            onClick={stopSpeaking}
+          >
+            {t("stopReading")}
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="a11y-replay"
+          onClick={handleReplay}
+        >
+          {t("replayOnboarding")}
+        </button>
+      </div>
+
       {speechError && (
-        <p role="status" className="a11y-error">
+        <p role="alert" className="a11y-error">
           {speechError}
         </p>
       )}

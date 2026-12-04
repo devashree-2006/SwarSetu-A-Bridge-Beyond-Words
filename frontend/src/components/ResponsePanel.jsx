@@ -1,79 +1,286 @@
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Send, MessageSquare, Languages } from "lucide-react";
+import {
+  SUPPORTED_LANGUAGES,
+  getLanguageDisplayName
+} from "../../../shared/translations.js";
+import {
+  STAFF_QUICK_REPLIES,
+  getTranslatedPatientRequest
+} from "../../../shared/phrases.js";
 
-function ResponsePanel({ selectedRequest, onSendResponse }) {
+function formatDateTime(isoString) {
+  if (!isoString) return "";
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return isoString;
+  return date.toLocaleString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit"
+  });
+}
+
+function ResponsePanel({
+  selectedRequest,
+  responses = [],
+  sending = false,
+  sendError = "",
+  staffLanguage = "en",
+  t,
+  onSendResponse
+}) {
   const [response, setResponse] = useState("");
   const [language, setLanguage] = useState("en");
+  const [validationError, setValidationError] = useState("");
 
-  function handleSend() {
+  useEffect(() => {
+    const reqLang = selectedRequest?.language;
+    if (reqLang === "en" || reqLang === "hi" || reqLang === "kn") {
+      setLanguage(reqLang);
+    } else {
+      setLanguage("en");
+    }
+    setValidationError("");
+  }, [selectedRequest?.id, selectedRequest?.language]);
+
+  async function handleSend() {
     if (!response.trim()) {
-      alert("Please enter a response first.");
+      setValidationError(t.validationEmpty);
       return;
     }
 
-    onSendResponse(selectedRequest.id, response, language);
-    setResponse("");
+    setValidationError("");
+    const ok = await onSendResponse(selectedRequest, response.trim(), language);
+    if (ok) {
+      setResponse("");
+    }
   }
 
   if (!selectedRequest) {
     return (
       <section className="panel response-panel empty-response">
-        <MessageSquare size={40} />
-        <h2>Select a patient request</h2>
-        <p>Choose a request from the incoming requests list to respond.</p>
+        <MessageSquare size={40} aria-hidden="true" />
+        <h2>{t.emptyPanelTitle}</h2>
+        <p>{t.emptyPanelSubtitle}</p>
       </section>
     );
   }
+
+  const statusLabels = {
+    pending: t.statusPending,
+    awaiting_confirmation: t.statusAwaiting,
+    completed: t.statusCompleted,
+    repeat_requested: t.statusRepeat,
+    help_requested: t.statusHelp
+  };
+
+  const confirmationLabels = {
+    understood: t.confirmUnderstood,
+    repeat: t.confirmRepeat,
+    help: t.confirmHelp
+  };
+
+  const messageResponses = responses.filter(
+    (item) => item.messageId === selectedRequest.id
+  );
+
+  const accessibilityModes =
+    Array.isArray(selectedRequest.accessibilityMode) &&
+    selectedRequest.accessibilityMode.length > 0
+      ? selectedRequest.accessibilityMode
+      : [];
+
+  const hasHearingMode = accessibilityModes.includes("Hearing");
+  const hasSpeechMode = accessibilityModes.some((mode) =>
+    mode.startsWith("Speech")
+  );
+  const hasVoiceControls = accessibilityModes.includes("Voice Controls");
+
+  const translatedMeaning = getTranslatedPatientRequest(
+    selectedRequest.message,
+    staffLanguage
+  );
 
   return (
     <section className="panel response-panel">
       <div className="panel-heading">
         <div>
-          <h2>Patient Communication</h2>
-          <p>Respond to the selected request</p>
+          <h2>{t.panelTitle}</h2>
+          <p>{t.panelSubtitle}</p>
         </div>
       </div>
 
       <div className="patient-message">
-        <strong>{selectedRequest.patientName}</strong>
-        <p>{selectedRequest.message}</p>
+        <strong>
+          {t.sessionLabel}: {selectedRequest.sessionId}
+        </strong>
 
-        <small>
-          Original language: {selectedRequest.language}
-        </small>
+        <div className="patient-original-box">
+          <small>{t.originalMessageLabel}:</small>
+          <p>{selectedRequest.message}</p>
+        </div>
+
+        {translatedMeaning && translatedMeaning !== selectedRequest.message && (
+          <div className="translated-meaning">
+            <small>{t.translatedMeaningLabel}:</small>
+            <p>{translatedMeaning}</p>
+          </div>
+        )}
+
+        {!translatedMeaning &&
+          selectedRequest.language &&
+          selectedRequest.language !== staffLanguage && (
+            <p className="custom-translation-note">{t.customMessageNote}</p>
+          )}
+
+        <div className="patient-meta-grid">
+          <small>
+            {t.languageLabel}:{" "}
+            {getLanguageDisplayName(selectedRequest.language, staffLanguage)}
+          </small>
+          <small>
+            {t.statusLabel}:{" "}
+            {statusLabels[selectedRequest.status] || selectedRequest.status}
+          </small>
+          <small>
+            {t.confirmationLabel}:{" "}
+            {selectedRequest.confirmation
+              ? confirmationLabels[selectedRequest.confirmation] ||
+                selectedRequest.confirmation
+              : t.confirmNone}
+          </small>
+          <small>
+            {t.receivedLabel}: {formatDateTime(selectedRequest.createdAt)}
+          </small>
+          {selectedRequest.confirmedAt && (
+            <small>
+              {t.confirmedAtLabel}:{" "}
+              {formatDateTime(selectedRequest.confirmedAt)}
+            </small>
+          )}
+        </div>
+
+        <div className="panel-a11y-row">
+          <small>{t.a11yModesLabel}:</small>
+          {accessibilityModes.length > 0 ? (
+            <div className="a11y-badges">
+              {accessibilityModes.map((mode) => (
+                <span key={mode} className="a11y-badge">
+                  {t.modeLabels?.[mode] || mode}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <small>{t.a11yStandard}</small>
+          )}
+        </div>
+
+        {(hasHearingMode || hasSpeechMode || hasVoiceControls) && (
+          <p className="a11y-staff-hint">
+            {[
+              hasHearingMode ? t.hintHearing : "",
+              hasSpeechMode ? t.hintSpeech : "",
+              hasVoiceControls ? t.hintVoice : ""
+            ]
+              .filter(Boolean)
+              .join(" ")}
+          </p>
+        )}
       </div>
 
+      {messageResponses.length > 0 && (
+        <div className="response-history">
+          <h3>
+            {t.sentResponsesTitle} ({messageResponses.length})
+          </h3>
+          {messageResponses.map((item) => (
+            <div key={item.id} className="response-history-item">
+              <p>{item.message}</p>
+              <small>
+                {getLanguageDisplayName(item.language, staffLanguage)} ·{" "}
+                {formatDateTime(item.createdAt)}
+              </small>
+            </div>
+          ))}
+        </div>
+      )}
+
       <label htmlFor="response-language">
-        <Languages size={17} /> Response Language
+        <Languages size={17} aria-hidden="true" /> {t.responseLanguageLabel}
       </label>
 
       <select
         id="response-language"
         value={language}
         onChange={(e) => setLanguage(e.target.value)}
+        disabled={sending}
       >
-        <option value="en">English</option>
-        <option value="hi">Hindi</option>
-        <option value="kn">Kannada</option>
+        {SUPPORTED_LANGUAGES.map((lang) => (
+          <option key={lang.code} value={lang.code}>
+            {lang.nativeName} ({getLanguageDisplayName(lang.code, staffLanguage)})
+          </option>
+        ))}
       </select>
 
-      <label htmlFor="staff-response">Your Response</label>
+      <div className="quick-replies-box">
+        <span className="quick-replies-title">{t.quickRepliesLabel}</span>
+        <p className="quick-replies-note">{t.quickRepliesNote}</p>
+
+        <div className="quick-replies-grid">
+          {STAFF_QUICK_REPLIES.map((reply) => {
+            const replyText = reply.text[language] || reply.text.en;
+            const meaningText = reply.text[staffLanguage];
+
+            return (
+              <button
+                type="button"
+                key={reply.id}
+                className="quick-reply-btn"
+                onClick={() => {
+                  setResponse(replyText);
+                  if (validationError) setValidationError("");
+                }}
+                disabled={sending}
+              >
+                <span>{replyText}</span>
+                {staffLanguage !== language && meaningText && (
+                  <small>{meaningText}</small>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <label htmlFor="staff-response">{t.yourResponseLabel}</label>
 
       <textarea
         id="staff-response"
-        placeholder="Type your response to the patient..."
+        placeholder={t.responsePlaceholder}
         value={response}
-        onChange={(e) => setResponse(e.target.value)}
+        onChange={(e) => {
+          setResponse(e.target.value);
+          if (validationError) setValidationError("");
+        }}
         rows="5"
+        disabled={sending}
       />
 
+      {(validationError || sendError) && (
+        <p className="panel-error" role="alert">
+          {validationError || sendError}
+        </p>
+      )}
+
       <button
+        type="button"
         className="send-button"
         onClick={handleSend}
+        disabled={sending}
       >
-        <Send size={17} />
-        Send Response
+        <Send size={17} aria-hidden="true" />
+        {sending ? t.sendingButton : t.sendButton}
       </button>
     </section>
   );
