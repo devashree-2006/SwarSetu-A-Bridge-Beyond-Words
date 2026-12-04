@@ -1,5 +1,6 @@
 
 import React, { useState } from "react";
+import StaffDashboard from "./StaffDashboard";
 import {
   Heart, Droplets, Utensils, Stethoscope, Pill,
   HelpCircle, Volume2, Mic, MicOff,
@@ -95,7 +96,7 @@ const languages = [
   { id: "kn", name: "Kannada", native: "ಕನ್ನಡ" }
 ];
 
-export default function App() {
+function PatientApp() {
   const [language, setLanguage] = useState("en");
   const [request, setRequest] = useState("");
   const [custom, setCustom] = useState("");
@@ -461,3 +462,10 @@ export default function App() {
     </div>
   );
 }
+
+function App() {
+  const path = window.location.pathname.replace(/\/+$/, "") || "/";
+  return path === "/staff" ? <StaffDashboard /> : <PatientApp />;
+}
+
+export default App;
