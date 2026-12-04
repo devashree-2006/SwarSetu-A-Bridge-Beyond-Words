@@ -50,6 +50,7 @@ function StaffDashboard({
   const [sending, setSending] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [sendError, setSendError] = useState("");
+  const [actionSuccess, setActionSuccess] = useState("");
 
   useEffect(() => {
     try {
@@ -207,6 +208,7 @@ function StaffDashboard({
 
     setSending(true);
     setSendError("");
+    setActionSuccess("");
 
     try {
       await sendStaffResponse({
@@ -220,6 +222,7 @@ function StaffDashboard({
         loadRequests(),
         loadSelectedDetail(request.id)
       ]);
+      setActionSuccess(t.responseSentSuccess);
       return true;
     } catch (err) {
       if (err.status === 401) {
@@ -244,6 +247,7 @@ function StaffDashboard({
 
     setUpdatingStatus(true);
     setSendError("");
+    setActionSuccess("");
 
     try {
       await updateMessageStatus({
@@ -255,6 +259,7 @@ function StaffDashboard({
         loadRequests(),
         loadSelectedDetail(request.id)
       ]);
+      setActionSuccess(t.statusUpdatedSuccess);
     } catch (err) {
       if (err.status === 401) {
         onAuthExpired?.();
@@ -291,7 +296,14 @@ function StaffDashboard({
 
         {error && (
           <div className="dashboard-alert" role="alert">
-            {error}
+            <span>{error}</span>
+            <button
+              type="button"
+              className="refresh-button"
+              onClick={() => loadRequests({ manual: true })}
+            >
+              {t.retryLoadButton}
+            </button>
           </div>
         )}
 
@@ -317,6 +329,7 @@ function StaffDashboard({
             onSelect={(request) => {
               setSelectedRequestId(request.id);
               setSendError("");
+              setActionSuccess("");
             }}
           />
 
@@ -327,6 +340,7 @@ function StaffDashboard({
             sending={sending}
             updatingStatus={updatingStatus}
             sendError={sendError}
+            actionSuccess={actionSuccess}
             staffLanguage={staffLanguage}
             t={t}
             onSendResponse={handleSendResponse}

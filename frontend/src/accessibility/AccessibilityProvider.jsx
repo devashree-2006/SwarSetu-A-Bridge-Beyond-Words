@@ -831,6 +831,18 @@ export function AccessibilityProvider({ children }) {
 
   const voiceAvailableForLanguage = Boolean(matchedVoice);
 
+  const effectiveCapabilities = useMemo(
+    () => ({
+      spokenOutput: audioAssistance && !hearingMode,
+      voiceCommands: voiceControls && !speechMode,
+      visualAlerts: hearingMode,
+      switchAndText: speechMode,
+      largeMotorControls: motorMode,
+      deafBlindMode: audioAssistance && hearingMode
+    }),
+    [audioAssistance, hearingMode, voiceControls, speechMode, motorMode]
+  );
+
   const value = useMemo(() => ({
     language,
     setLanguage: value => updatePreference("language", value),
@@ -861,6 +873,7 @@ export function AccessibilityProvider({ children }) {
     completeOnboarding,
     replayOnboarding,
     activeAccessibilityModes,
+    effectiveCapabilities,
     speechSupported,
     speechRecognitionSupported,
     voiceAvailableForLanguage,
@@ -877,6 +890,7 @@ export function AccessibilityProvider({ children }) {
     audioBlocked,
     clearAudioBlocked,
     activeAccessibilityModes,
+    effectiveCapabilities,
     speechSupported,
     speechRecognitionSupported,
     voiceAvailableForLanguage,

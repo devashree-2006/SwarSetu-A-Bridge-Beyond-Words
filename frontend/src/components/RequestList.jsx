@@ -1,4 +1,12 @@
-import { AlertTriangle, ChevronRight, Clock, RefreshCw, Search } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Mail,
+  RefreshCw,
+  Search
+} from "lucide-react";
 import { getLanguageDisplayName } from "../../../shared/translations.js";
 import { getTranslatedPatientRequest } from "../../../shared/phrases.js";
 
@@ -182,6 +190,18 @@ function RequestList({
                       <span className="urgent-pill">
                         <AlertTriangle size={12} aria-hidden="true" />
                         {t.urgentBadge}
+                      </span>
+                    )}
+                    {request.status === "submitted" && (
+                      <span className="unread-pill">
+                        <Mail size={12} aria-hidden="true" />
+                        {t.unreadBadge}
+                      </span>
+                    )}
+                    {(request.status === "staff_responded" || request.status === "completed") && (
+                      <span className="responded-pill">
+                        <CheckCircle2 size={12} aria-hidden="true" />
+                        {t.respondedBadge}
                       </span>
                     )}
                   </div>

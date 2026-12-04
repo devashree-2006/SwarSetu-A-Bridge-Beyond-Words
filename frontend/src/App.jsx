@@ -96,12 +96,169 @@ function getStatusTranslationKey(status) {
   }
 }
 
+const VOICE_AFFIRMATIVE_CONFIRM_REGEX =
+  /^(?:confirm|send|proceed|yes|yeah|correct|ok|okay|पुष्टि|भेज(?:ें|ो)?|हाँ|हां|सही(?:\s+है)?|ಖಚಿತ(?:ಪಡಿಸಿ)?|ಕಳುಹಿಸ(?:ಿ)?|ಹೌದು|ಸರಿ)$/i;
+const VOICE_AFFIRMATIVE_INLINE_REGEX =
+  /(?:confirm|send|proceed|yes|yeah|correct|ok|okay|पुष्टि|भेज|हाँ|हां|सही|ಖಚಿತ|ಕಳುಹಿಸ|ಹೌದು|ಸರಿ)/i;
+const VOICE_CANCEL_REGEX =
+  /(?:cancel|change|edit|no|रद्द|बदल|नहीं|ರದ್ದು|ಬದಲ|ಇಲ್ಲ)/i;
+
+export function isNoisyVoiceTranscript(rawTranscript) {
+  const trimmed = String(rawTranscript || "").trim();
+  if (!trimmed) return true;
+  const normalized = trimmed.toLowerCase();
+  if (
+    VOICE_AFFIRMATIVE_CONFIRM_REGEX.test(normalized) ||
+    VOICE_CANCEL_REGEX.test(normalized)
+  ) {
+    return false;
+  }
+  // Include Unicode combining marks (\p{M}) with letters (\p{L}) and digits (\p{N})
+  // so Indic vowel signs and nasal marks (e.g. Hindi "हाँ", Kannada "ಹೌದು") are preserved.
+  const meaningfulChars = normalized.replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+  return meaningfulChars.length < 2;
+}
+
+export function classifyVoiceCommand(
+  rawTranscript,
+  { screen = "home", hasResponse = false, pendingCategory = "custom", hasSelectedMessage = false } = {}
+) {
+  const transcript = String(rawTranscript || "").trim();
+  if (isNoisyVoiceTranscript(transcript)) {
+    return { type: "noisy", transcript };
+  }
+
+  const text = transcript.toLowerCase();
+
+  if (/(?:stop listening|stop mic|mute mic|सुनना बंद|माइक बंद|ಕೇಳುವುದನ್ನು ನಿಲ್ಲಿಸಿ|ಮೈಕ್ ನಿಲ್ಲಿಸಿ)/i.test(text)) {
+    return { type: "stop_listening", transcript };
+  }
+
+  if (/(?:start listening|listen again|सुनना शुरू|फिर सुनो|ಆಲಿಸಲು ಪ್ರಾರಂಭಿಸಿ)/i.test(text)) {
+    return { type: "start_listening", transcript };
+  }
+
+  if (screen === "confirm") {
+    if (VOICE_AFFIRMATIVE_INLINE_REGEX.test(text)) {
+      return {
+        type: pendingCategory === "emergency" ? "confirm_emergency" : "confirm_submit",
+        transcript
+      };
+    }
+    if (VOICE_CANCEL_REGEX.test(text)) {
+      return { type: "confirm_cancel", transcript };
+    }
+  }
+
+  if (/(?:emergency|urgent|तत्काल|तुरंत|ತುರ್ತು)/i.test(text)) {
+    return { type: "emergency", transcript };
+  }
+
+  if (/(?:^(?:open\s+)?(?:accessibility|settings)(?:\s+settings)?$|open\s+(?:accessibility|settings)|^(?:सुगम्यता|सेटिंग्स)(?:\s+(?:खोलें|खोलो|दिखाओ))?$|^(?:ಪ್ರವೇಶಸಾಧ್ಯತೆ|ಸೆಟ್ಟಿಂಗ್ಸ್)(?:\s+(?:ತೆರೆಯಿರಿ|ತೋರಿಸಿ))?$)/i.test(text)) {
+    return { type: "open_accessibility", transcript };
+  }
+
+  if (/(?:increase\s+text|larger\s+text|bigger\s+text|increase\s+font|zoom\s+in|टेक्स्ट\s+बड़ा|अक्षर\s+बड़े|बड़ा\s+टेक्स्ट|ಪಠ್ಯ\s+ದೊಡ್ಡದು|ಅಕ್ಷರ\s+ದೊಡ್ಡದು)/i.test(text)) {
+    return { type: "increase_text", transcript };
+  }
+
+  if (/(?:toggle\s+(?:high\s+)?contrast|high\s+contrast(?:\s+mode)?|contrast\s+mode|कंट्रास्ट\s+(?:चालू|बंद|बदलें)|हाई\s+कंट्रास्ट|ಹೈ\s+ಕಾಂಟ್ರಾಸ್ಟ್)/i.test(text)) {
+    return { type: "toggle_contrast", transcript };
+  }
+
+  if (/(?:(?:read|check|show|tell)\s+(?:my\s+)?request\s+status|^(?:read|check|my)\s+status$|^status$|^(?:मेरी\s+|अनुरोध\s+की\s+)?स्थिति(?:\s+(?:बताओ|बताएं|सुनें|दिखाओ))?$|^(?:ನನ್ನ\s+|ವಿನಂತಿಯ\s+)?ಸ್ಥಿತಿ(?:\s+(?:ಓದಿ|ತಿಳಿಸಿ|ಹೇಳಿ))?$)/i.test(text)) {
+    return { type: "read_status", transcript };
+  }
+
+  if (/(?:(?:read|hear|repeat|check)\s+(?:the\s+)?(?:staff\s+)?(?:response|reply)|staff\s+(?:response|reply)|^(?:response|reply)$|(?:कर्मचारी\s+का\s+)?जवाब\s*(?:पढ़ें|पढ़ो|सुनाओ|बताओ)|^जवाब$|(?:ಸಿಬ್ಬಂದಿ\s+)?ಉತ್ತರ\s*(?:ಓದಿ|ತಿಳಿಸಿ)|^ಉತ್ತರ$)/i.test(text)) {
+    return { type: "read_response", transcript };
+  }
+
+  if (/(?:repeat instructions|instructions|read again|निर्देश|दोबारा सुना|ಸೂಚನೆ)/i.test(text)) {
+    return { type: "repeat_instructions", transcript };
+  }
+
+  if (/(?:open requests|show requests|categories|options|choices|अनुरोध दिखा|विकल्प|ವಿನಂತಿಗಳನ್ನು ತೋರಿಸ|ಆಯ್ಕೆ)/i.test(text)) {
+    return { type: "open_requests", transcript };
+  }
+
+  if (/(?:go home|main screen|start over|\bhome\b|मुख्य पृष्ठ|घर|ಮುಖ್ಯ ಪುಟ)/i.test(text)) {
+    return { type: "go_home", transcript };
+  }
+
+  if (/(?:go back|\bback\b|previous|वापस|पीछे|ಹಿಂದೆ)/i.test(text)) {
+    return { type: "go_back", transcript };
+  }
+
+  if (screen === "waiting") {
+    if (/(?:cancel|new request|रद्द|नया अनुरोध|ರದ್ದು|ಹೊಸ ವಿನಂತಿ)/i.test(text)) {
+      return { type: "waiting_new", transcript };
+    }
+    if (hasResponse) {
+      if (/(?:understood|done|ok|समझ|ಅರ್ಥ)/i.test(text)) {
+        return { type: "waiting_understood", transcript };
+      }
+      if (/(?:ask staff|staff repeat|notify staff)/i.test(text)) {
+        return { type: "waiting_ask_repeat", transcript };
+      }
+      if (/(?:repeat|yes|again|दोहरा|हाँ|हां|ಮತ್ತೆ|ಹೌದು)/i.test(text)) {
+        return { type: "waiting_repeat", transcript };
+      }
+      if (/(?:help|मदद|ಸಹಾಯ)/i.test(text)) {
+        return { type: "waiting_help", transcript };
+      }
+    }
+  }
+
+  if (screen === "complete" && /(?:continue|new request|जारी|नया अनुरोध|ಮುಂದುವರಿಸಿ|ಹೊಸ ವಿನಂತಿ)/i.test(text)) {
+    return { type: "complete_new", transcript };
+  }
+
+  if (screen === "home" || screen === "complete") {
+    if (/(?:commands|what can i say)/i.test(text)) {
+      return { type: "help_commands", transcript };
+    }
+
+    const matchedCategory = [
+      ["doctor", /(?:doctor|डॉक्टर|ವೈದ್ಯ)/i],
+      ["water", /(?:water|पानी|ನೀರು)/i],
+      ["food", /(?:food|खाना|ಆಹಾರ)/i],
+      ["medicine", /(?:medicine|दवा|ಔಷಧ)/i],
+      ["pain", /(?:pain|दर्द|ನೋವು)/i],
+      ["bathroom", /(?:bathroom|toilet|washroom|बाथरूम|ಶೌಚಾಲಯ|ಬಾತ್)/i],
+      ["blanket", /(?:blanket|कंबल|ಕಂಬಳಿ)/i],
+      ["help", /(?:help|nurse|मदद|ಸಹಾಯ)/i]
+    ].find(([, regex]) => regex.test(text))?.[0];
+
+    if (matchedCategory) {
+      return { type: "select_category", category: matchedCategory, transcript };
+    }
+
+    if (/^(?:submit request|send request|continue|send|next|confirm|जारी|भेज|पुष्टि|ಮುಂದುವರಿಸಿ|ಕಳುಹಿಸ|ಖಚಿತ)$/i.test(text)) {
+      return {
+        type: screen === "home" && hasSelectedMessage ? "submit_selected" : "prompt_select",
+        transcript
+      };
+    }
+
+    if (transcript.length >= 3) {
+      return { type: "custom_draft", transcript };
+    }
+  }
+
+  return { type: "unrecognized", transcript };
+}
+
 function PatientApp({ onStaffLoginClick }) {
   const {
     language,
     setLanguage,
     speak,
     stopSpeaking,
+    fontScale,
+    increaseText,
+    highContrast,
+    setHighContrast,
     audioAssistance,
     setAudioAssistance,
     speechMode,
@@ -140,6 +297,10 @@ function PatientApp({ onStaffLoginClick }) {
   const [screen, setScreen] = useState("home");
   const [status, setStatus] = useState("");
   const [sessionRequests, setSessionRequests] = useState([]);
+  const [sessionResponses, setSessionResponses] = useState([]);
+  const [showHistory, setShowHistory] = useState(false);
+  const [deliveryConfirmed, setDeliveryConfirmed] = useState(false);
+  const [lastTranscript, setLastTranscript] = useState("");
   const [listening, setListening] = useState(false);
   const [listeningCommand, setListeningCommand] = useState(false);
   const [processingVoice, setProcessingVoice] = useState(false);
@@ -168,6 +329,7 @@ function PatientApp({ onStaffLoginClick }) {
   const autoListenStageRef = useRef("");
   const autoRestartCountRef = useRef(0);
   const recognitionRef = useRef(null);
+  const recognitionTokenRef = useRef(0);
   const hasNavigatedRef = useRef(false);
   const prevScreenRef = useRef("home");
   const prevOnboardingRef = useRef(onboardingCompleted);
@@ -195,6 +357,7 @@ function PatientApp({ onStaffLoginClick }) {
   }, []);
 
   const stopListening = useCallback(() => {
+    recognitionTokenRef.current += 1;
     if (recognitionRef.current) {
       try {
         recognitionRef.current.abort();
@@ -208,6 +371,21 @@ function PatientApp({ onStaffLoginClick }) {
   }, []);
 
   useEffect(() => () => stopListening(), [stopListening]);
+
+  useEffect(() => {
+    if (
+      speechMode ||
+      (onboardingCompleted && !voiceControls) ||
+      (!onboardingCompleted && hearingMode && !motorMode)
+    ) {
+      stopListening();
+    }
+  }, [onboardingCompleted, voiceControls, speechMode, hearingMode, motorMode, stopListening]);
+
+  useEffect(() => {
+    setVoiceFeedback("");
+    setLastTranscript("");
+  }, [language]);
 
   const speakContextualPrompt = useCallback(() => {
     clearAudioBlocked();
@@ -302,17 +480,29 @@ function PatientApp({ onStaffLoginClick }) {
     }
 
     const controller = new AbortController();
-    fetchSessionRequests(stored.sessionId, stored.sessionToken, {
-      signal: controller.signal
-    })
-      .then((requests) => {
+    Promise.all([
+      fetchSessionRequests(stored.sessionId, stored.sessionToken, {
+        signal: controller.signal
+      }),
+      fetchStaffResponses(stored.sessionId, {
+        sessionToken: stored.sessionToken,
+        signal: controller.signal
+      }).catch(() => [])
+    ])
+      .then(([requests, responsesList]) => {
         setSessionRequests(requests);
+        setSessionResponses(responsesList);
         if (!stored.messageId) return;
         const activeReq = requests.find((item) => item.id === stored.messageId);
         if (activeReq && activeReq.status !== "completed") {
           setSubmittedMessage(activeReq.message);
           setStatus(activeReq.status);
+          setDeliveryConfirmed(true);
           prevPollStatusRef.current = activeReq.status;
+          const matchingResp = responsesList.filter((r) => r.messageId === activeReq.id);
+          if (matchingResp.length > 0) {
+            setResponse(matchingResp[matchingResp.length - 1]);
+          }
           setScreen("waiting");
         }
       })
@@ -500,8 +690,13 @@ function PatientApp({ onStaffLoginClick }) {
     }
 
     stopListening();
+    const requestToken = recognitionTokenRef.current + 1;
+    recognitionTokenRef.current = requestToken;
 
     const beginRecognition = () => {
+      if (recognitionTokenRef.current !== requestToken || recognitionRef.current) {
+        return;
+      }
       const recognition = new SpeechRecognition();
       recognitionRef.current = recognition;
       recognition.lang = recognitionLang;
@@ -788,32 +983,45 @@ function PatientApp({ onStaffLoginClick }) {
     }
   }
 
-  function startOnboardingVoice() {
+  function startOnboardingVoice(options = {}) {
     setMicConsentGiven(true);
+    setMicGestureRequired(false);
+    if (!options.isAutoStart) {
+      autoRestartCountRef.current = 0;
+    }
     startSpeechRecognition((transcript) => {
-      const text = transcript.toLowerCase();
+      const text = transcript.toLowerCase().trim();
+      setLastTranscript(transcript);
       setVoiceFeedback(`${t.voiceHeard}: "${transcript}"`);
+      setError("");
 
-      if (/(emergency|urgent|तत्काल|तुरंत|ತುರ್ತು)/.test(text)) {
-        submitRequest(t.emergency, "emergency", "urgent");
-      } else if (/(read|options|categories|choices|विकल्प|ಆಯ್ಕೆ)/.test(text)) {
+      if (isNoisyVoiceTranscript(transcript)) {
+        setVoiceFeedback(t.voiceUnrecognized);
+        announce(t.voiceUnrecognized);
+        return;
+      }
+
+      if (/(?:emergency|urgent|तत्काल|तुरंत|ತುರ್ತು)/i.test(text)) {
+        setRequest("emergency");
+        reviewSelectedMessage(t.emergency, "emergency");
+      } else if (/(?:read|options|categories|choices|विकल्प|ಆಯ್ಕೆ)/i.test(text)) {
         readAllCategoriesAloud();
-      } else if (/(customize|setting|सुगम्यता|कस्टमाइज़|ಪ್ರವೇಶ|ಹೊಂದಿಸಿ)/.test(text)) {
+      } else if (/(?:customize|setting|सुगम्यता|कस्टमाइज़|ಪ್ರವೇಶ|ಹೊಂದಿಸಿ)/i.test(text)) {
         finishOnboarding("customize");
-      } else if (/(skip|छोड़|ಬಿಟ್ಟು)/.test(text)) {
+      } else if (/(?:skip|छोड़|ಬಿಟ್ಟು)/i.test(text)) {
         finishOnboarding("skip");
-      } else if (/(vision|blind|low vision|yes|voice|audio|दृष्टि|नेत्रहीन|आवाज़|ऑडियो|हाँ|ದೃಷ್ಟಿ|ಅಂಧ|ಧ್ವನಿ|ಆಡಿಯೋ|ಹೌದು)/.test(text)) {
+      } else if (/(?:vision|blind|low vision|yes|voice|audio|दृष्टि|नेत्रहीन|आवाज़|ऑडियो|हाँ|हां|ದೃಷ್ಟಿ|ಅಂಧ|ಧ್ವನಿ|ಆಡಿಯೋ|ಹೌದು)/i.test(text)) {
         setAudioAssistance(true);
         if (speechRecognitionSupported && !speechMode) {
           setVoiceControls(true);
         }
         announce(t.optVoiceTitle);
-        if (/(yes|हाँ|ಹೌದು)/.test(text)) {
+        if (/(?:yes|हाँ|हां|ಹೌದು)/i.test(text)) {
           finishOnboarding("continue");
         }
-      } else if (/(hearing|deaf|visual|no|श्रवण|बधिर|दृश्य|नहीं|ಶ್ರವಣ|ದೃಶ್ಯ|ಇಲ್ಲ)/.test(text)) {
+      } else if (/(?:hearing|deaf|visual|no|श्रवण|बधिर|दृश्य|नहीं|ಶ್ರವಣ|ದೃಶ್ಯ|ಇಲ್ಲ)/i.test(text)) {
         setHearingMode(true);
-        if (/(no|नहीं|ಇಲ್ಲ)/.test(text)) {
+        if (/(?:no|नहीं|ಇಲ್ಲ)/i.test(text)) {
           setAudioAssistance(false);
           if (!motorMode) {
             setVoiceControls(false);
@@ -824,21 +1032,20 @@ function PatientApp({ onStaffLoginClick }) {
           stopSpeaking();
           announce(t.optVisualTitle);
         }
-      } else if (/(speech|cannot speak|non-speaking|वाक्|बोल नहीं|ಮಾತಿನ|ಮಾತನಾಡಲು)/.test(text)) {
+      } else if (/(?:speech|cannot speak|non-speaking|वाक्|बोल नहीं|ಮಾತಿನ|ಮಾತನಾಡಲು)/i.test(text)) {
         setSpeechMode(true);
         setVoiceControls(false);
         stopListening();
         announce(t.optNonSpeakingTitle);
-      } else if (/(motor|movement|touch|मोटर|स्पर्श|ಮೋಟಾರ್|ಚಲನೆ)/.test(text)) {
+      } else if (/(?:motor|movement|touch|मोटर|स्पर्श|ಮೋಟಾರ್|ಚಲನೆ)/i.test(text)) {
         setMotorMode(true);
         announce(t.optMotorTitle);
-      } else if (/(continue|start|next|जारी|ಮುಂದುವರಿಸಿ)/.test(text)) {
+      } else if (/(?:continue|start|next|जारी|ಮುಂದುವರಿಸಿ)/i.test(text)) {
         finishOnboarding("continue");
       } else {
-        setVoiceFeedback(t.voiceUnrecognized);
-        announce(t.voiceUnrecognized);
+        processVoiceCommandTranscript(transcript);
       }
-    }, setListeningCommand);
+    }, setListeningCommand, options);
   }
 
   function reviewSelectedMessage(messageText, categoryName) {
@@ -868,49 +1075,66 @@ function PatientApp({ onStaffLoginClick }) {
     }
   }
 
-  function handleVoiceCommand(options = {}) {
-    setMicConsentGiven(true);
-    setMicGestureRequired(false);
-    if (!options.isAutoStart) {
-      autoRestartCountRef.current = 0;
-    }
-    startSpeechRecognition((transcript) => {
-      const text = transcript.toLowerCase();
-      setVoiceFeedback(`${t.voiceHeard}: "${transcript}"`);
-      setError("");
+  function processVoiceCommandTranscript(transcript) {
+    setLastTranscript(transcript);
+    setVoiceFeedback(`${t.voiceHeard}: "${transcript}"`);
+    setError("");
 
-      if (/(emergency|urgent|तत्काल|तुरंत|ತುರ್ತು)/.test(text)) {
-        submitRequest(t.emergency, "emergency", "urgent");
-        return;
-      }
+    const intent = classifyVoiceCommand(transcript, {
+        screen,
+        hasResponse: Boolean(response),
+        pendingCategory,
+        hasSelectedMessage: Boolean(getSelectedMessage())
+      });
 
-      if (/(repeat instructions|instructions|read again|निर्देश|दोबारा सुना|ಸೂಚನೆ)/.test(text)) {
-        readAllCategoriesAloud();
-        if (motorMode || (audioAssistance && voiceControls)) {
-          autoListenStageRef.current = "";
-          setVoiceRestartNonce((n) => n + 1);
+      switch (intent.type) {
+        case "noisy": {
+          setVoiceFeedback(t.voiceUnrecognized);
+          announce(t.voiceUnrecognized);
+          return;
         }
-        return;
-      }
-
-      if (/(open requests|show requests|categories|options|choices|अनुरोध दिखा|विकल्प|ವಿನಂತಿಗಳನ್ನು ತೋರಿಸ|ಆಯ್ಕೆ)/.test(text)) {
-        hasNavigatedRef.current = true;
-        autoListenStageRef.current = "";
-        setScreen("home");
-        readAllCategoriesAloud();
-        return;
-      }
-
-      if (/(go home|main screen|start over|\bhome\b|मुख्य पृष्ठ|घर|ಮುಖ್ಯ ಪುಟ)/.test(text)) {
-        startNewRequest({ speakPrompt: true });
-        return;
-      }
-
-      if (/(go back|\bback\b|previous|वापस|पीछे|ಹಿಂದೆ)/.test(text)) {
-        if (screen !== "home") {
+        case "stop_listening": {
+          stopListening();
+          setVoiceFeedback(t.voiceCommandListeningStopped);
+          announce(t.voiceCommandListeningStopped);
+          if (audioAssistance && !hearingMode) {
+            speak(t.voiceCommandListeningStopped);
+          }
+          return;
+        }
+        case "start_listening": {
+          autoListenStageRef.current = "";
+          autoRestartCountRef.current = 0;
+          if (!listening && !listeningCommand) {
+            setVoiceRestartNonce((n) => n + 1);
+          }
+          return;
+        }
+        case "confirm_emergency": {
+          if (!onboardingCompleted) {
+            completeOnboarding();
+          }
+          submitRequest(pendingMessage || t.emergency, "emergency", "urgent");
+          return;
+        }
+        case "confirm_submit": {
+          if (!onboardingCompleted && pendingCategory === "emergency") {
+            completeOnboarding();
+          }
+          submitRequest(
+            pendingMessage,
+            pendingCategory,
+            pendingCategory === "emergency" ? "urgent" : undefined
+          );
+          return;
+        }
+        case "confirm_cancel": {
           hasNavigatedRef.current = true;
           autoListenStageRef.current = "";
           stopSpeaking();
+          setPendingMessage("");
+          setPendingCategory("custom");
+          setPendingKey("");
           setScreen("home");
           announce(t.voiceAskHowToHelp);
           if (audioAssistance && !hearingMode) {
@@ -918,105 +1142,166 @@ function PatientApp({ onStaffLoginClick }) {
           }
           return;
         }
-      }
-
-      if (screen === "confirm") {
-        if (/(confirm|send|yes|yeah|correct|ok|पुष्टि|भेज|हाँ|सही|ಖಚಿತ|ಕಳುಹಿಸ|ಹೌದು|ಸರಿ)/.test(text)) {
-          submitRequest(pendingMessage, pendingCategory);
+        case "emergency": {
+          setRequest("emergency");
+          reviewSelectedMessage(t.emergency, "emergency");
           return;
         }
-        if (/(cancel|change|edit|no|रद्द|बदल|नहीं|ರದ್ದು|ಬದಲ|ಇಲ್ಲ)/.test(text)) {
-          hasNavigatedRef.current = true;
-          autoListenStageRef.current = "";
-          stopSpeaking();
-          setScreen("home");
-          announce(t.voiceAskHowToHelp);
+        case "open_accessibility": {
+          setShowA11yPanel(true);
+          announce(t.voiceCommandA11yOpened);
           if (audioAssistance && !hearingMode) {
-            speak(t.voiceAskHowToHelp);
+            speak(t.voiceCommandA11yOpened);
           }
           return;
         }
-      } else if (screen === "waiting") {
-        if (/(cancel|new request|रद्द|नया अनुरोध|ರದ್ದು|ಹೊಸ ವಿನಂತಿ)/.test(text)) {
+        case "increase_text": {
+          const nextPct = Math.round(Math.min(1.5, Number((fontScale + 0.1).toFixed(1))) * 100);
+          increaseText();
+          const msg = t.voiceCommandTextIncreased.replace("{percent}", String(nextPct));
+          setVoiceFeedback(msg);
+          announce(msg);
+          if (audioAssistance && !hearingMode) {
+            speak(msg);
+          }
+          return;
+        }
+        case "toggle_contrast": {
+          const nextContrast = !highContrast;
+          setHighContrast(nextContrast);
+          const msg = nextContrast ? t.voiceCommandContrastOn : t.voiceCommandContrastOff;
+          setVoiceFeedback(msg);
+          announce(msg);
+          if (audioAssistance && !hearingMode) {
+            speak(msg);
+          }
+          return;
+        }
+        case "read_status": {
+          const latestReq = sessionRequests[0];
+          const activeStatus = status || latestReq?.status;
+          if (!activeStatus) {
+            setVoiceFeedback(t.voiceCommandNoStatus);
+            announce(t.voiceCommandNoStatus);
+            if (audioAssistance && !hearingMode) speak(t.voiceCommandNoStatus);
+          } else {
+            const statusMsg = `${t.trackingHeading}: ${t[getStatusTranslationKey(activeStatus)]}`;
+            setVoiceFeedback(statusMsg);
+            announce(statusMsg);
+            if (audioAssistance && !hearingMode) speak(statusMsg);
+          }
+          return;
+        }
+        case "read_response": {
+          const latestResp = response || sessionResponses[sessionResponses.length - 1];
+          if (!latestResp?.message) {
+            setVoiceFeedback(t.voiceCommandNoResponse);
+            announce(t.voiceCommandNoResponse);
+            if (audioAssistance && !hearingMode) speak(t.voiceCommandNoResponse);
+          } else {
+            const msgText = `${t.response}: ${latestResp.message}`;
+            setVoiceFeedback(msgText);
+            announce(msgText);
+            if (audioAssistance && !hearingMode) {
+              speak(latestResp.message, { lang: latestResp.language || language });
+            }
+          }
+          return;
+        }
+        case "repeat_instructions": {
+          readAllCategoriesAloud();
+          if (motorMode || (audioAssistance && voiceControls)) {
+            autoListenStageRef.current = "";
+            setVoiceRestartNonce((n) => n + 1);
+          }
+          return;
+        }
+        case "open_requests": {
+          hasNavigatedRef.current = true;
+          autoListenStageRef.current = "";
+          setScreen("home");
+          readAllCategoriesAloud();
+          return;
+        }
+        case "go_home": {
           startNewRequest({ speakPrompt: true });
           return;
         }
-        if (response) {
-          if (/(understood|done|ok|समझ|ಅರ್ಥ)/.test(text)) {
-            submitConfirmation("understood");
-            return;
-          }
-          if (/(ask staff|staff repeat|notify staff)/.test(text)) {
-            submitConfirmation("repeat");
-            return;
-          }
-          if (/(repeat|yes|again|दोहरा|हाँ|ಮತ್ತೆ|ಹೌದು)/.test(text)) {
+        case "go_back": {
+          if (screen !== "home") {
+            hasNavigatedRef.current = true;
+            autoListenStageRef.current = "";
+            stopSpeaking();
+            setScreen("home");
+            announce(t.voiceAskHowToHelp);
             if (audioAssistance && !hearingMode) {
-              announce(`${t.response}: ${response.message}`);
-              speak(response.message, {
-                lang: response.language || language,
-                queue: true
-              });
-              speak(t.repeatQuestionVoice, {
-                lang: language,
-                queue: true
-              });
-            } else {
-              submitConfirmation("repeat");
+              speak(t.voiceAskHowToHelp);
             }
             return;
           }
-          if (/(help|मदद|ಸಹಾಯ)/.test(text)) {
-            submitConfirmation("help");
-            return;
-          }
+          break;
         }
-      } else if (screen === "complete") {
-        if (/(continue|new request|जारी|नया अनुरोध|ಮುಂದುವರಿಸಿ|ಹೊಸ ವಿನಂತಿ)/.test(text)) {
+        case "waiting_new":
+        case "complete_new": {
           startNewRequest({ speakPrompt: true });
           return;
         }
-      }
-
-      if (screen === "home" || screen === "complete") {
-        if (/(commands|what can i say)/.test(text)) {
+        case "waiting_understood": {
+          submitConfirmation("understood");
+          return;
+        }
+        case "waiting_ask_repeat": {
+          submitConfirmation("repeat");
+          return;
+        }
+        case "waiting_repeat": {
+          if (audioAssistance && !hearingMode && response) {
+            announce(`${t.response}: ${response.message}`);
+            speak(response.message, {
+              lang: response.language || language,
+              queue: true
+            });
+            speak(t.repeatQuestionVoice, {
+              lang: language,
+              queue: true
+            });
+          } else {
+            submitConfirmation("repeat");
+          }
+          return;
+        }
+        case "waiting_help": {
+          submitConfirmation("help");
+          return;
+        }
+        case "help_commands": {
           announce(t.voiceCommandHelp);
           if (audioAssistance && !hearingMode) speak(t.voiceCommandHelp);
           return;
         }
-
-        const matchedId = [
-          ["doctor", /(doctor|डॉक्टर|ವೈದ್ಯ)/],
-          ["water", /(water|पानी|ನೀರು)/],
-          ["food", /(food|खाना|ಆಹಾರ)/],
-          ["medicine", /(medicine|दवा|ಔಷಧ)/],
-          ["pain", /(pain|दर्द|ನೋವು)/],
-          ["bathroom", /(bathroom|toilet|washroom|बाथरूम|ಶೌಚಾಲಯ|ಬಾತ್)/],
-          ["blanket", /(blanket|कंबल|ಕಂಬಳಿ)/],
-          ["help", /(help|nurse|मदद|ಸಹಾಯ)/]
-        ].find(([, regex]) => regex.test(text))?.[0];
-
-        if (matchedId) {
-          setRequest(matchedId);
+        case "select_category": {
+          setRequest(intent.category);
           setCustom("");
-          reviewSelectedMessage(t[matchedId], matchedId);
+          reviewSelectedMessage(t[intent.category], intent.category);
           return;
         }
-
-        if (/(continue|send|next|confirm|जारी|भेज|पुष्टि|ಮುಂದುವರಿಸಿ|ಕಳುಹಿಸ|ಖಚಿತ)/.test(text)) {
-          if (screen === "home" && getSelectedMessage()) {
-            reviewRequest();
-          } else {
-            announce(t.voiceAskHowToHelp);
-            if (audioAssistance && !hearingMode) speak(t.voiceAskHowToHelp);
-          }
+        case "submit_selected": {
+          reviewRequest();
           return;
         }
-
-        setCustom(transcript);
-        setRequest("custom");
-        reviewSelectedMessage(transcript, "custom");
-        return;
+        case "prompt_select": {
+          announce(t.voiceAskHowToHelp);
+          if (audioAssistance && !hearingMode) speak(t.voiceAskHowToHelp);
+          return;
+        }
+        case "custom_draft": {
+          setCustom(intent.transcript);
+          setRequest("custom");
+          reviewSelectedMessage(intent.transcript, "custom");
+          return;
+        }
+        default:
+          break;
       }
 
       setVoiceFeedback(`${t.voiceUnrecognized} ${t.voiceRecoveryHint}`);
@@ -1034,7 +1319,15 @@ function PatientApp({ onStaffLoginClick }) {
         autoListenStageRef.current = "";
         setVoiceRestartNonce((n) => n + 1);
       }
-    }, setListeningCommand, options);
+  }
+
+  function handleVoiceCommand(options = {}) {
+    setMicConsentGiven(true);
+    setMicGestureRequired(false);
+    if (!options.isAutoStart) {
+      autoRestartCountRef.current = 0;
+    }
+    startSpeechRecognition(processVoiceCommandTranscript, setListeningCommand, options);
   }
 
   function selectRequest(id) {
@@ -1075,6 +1368,7 @@ function PatientApp({ onStaffLoginClick }) {
     submittingRef.current = true;
     hasNavigatedRef.current = true;
     setSubmitting(true);
+    setDeliveryConfirmed(false);
     setError("");
     setLastFailedAction(null);
 
@@ -1104,6 +1398,7 @@ function PatientApp({ onStaffLoginClick }) {
       setPendingCategory("custom");
       setPendingKey("");
       setResponse(null);
+      setDeliveryConfirmed(true);
       lastShownResponseIdRef.current = "";
       prevPollStatusRef.current = created.status || "submitted";
       setHandledResponseId("");
@@ -1121,12 +1416,13 @@ function PatientApp({ onStaffLoginClick }) {
       }
     } catch (err) {
       console.error("Request submission error:", err);
+      setDeliveryConfirmed(false);
       const errMsg = formatApiError(err, {
         networkError: t.networkError,
         serverError: t.serverError,
         fallback: t.error
       });
-      setError(errMsg);
+      setError(`${errMsg} ${t.deliveryNotConfirmedNote}`);
       setLastFailedAction(() => () =>
         submitRequest(message, category, priority, clientRequestKey)
       );
@@ -1160,6 +1456,7 @@ function PatientApp({ onStaffLoginClick }) {
         ]);
 
         setSessionRequests(myRequests);
+        setSessionResponses(items);
         const currentReq = myRequests.find((item) => item.id === messageId);
         if (currentReq) {
           setStatus(currentReq.status);
@@ -1327,6 +1624,8 @@ function PatientApp({ onStaffLoginClick }) {
     setError("");
     setLastFailedAction(null);
     setVoiceFeedback("");
+    setLastTranscript("");
+    setDeliveryConfirmed(false);
     setMessageId("");
     setScreen("home");
     const homeAnnounce = options.speakPrompt ? t.voiceAskHowToHelp : t.welcome;
@@ -1346,15 +1645,19 @@ function PatientApp({ onStaffLoginClick }) {
         announce(t.speechActive);
         return;
       }
-      if (listening || listeningCommand) {
+      if (listening || listeningCommand || recognitionRef.current) {
+        if (listenOptions.isAutoStart) {
+          return;
+        }
         stopListening();
         return;
       }
-      const nextOptions = micGestureRequired
-        ? { ...listenOptions, skipCue: true }
-        : listenOptions;
-      if (!onboardingCompleted) {
-        startOnboardingVoice();
+      const nextOptions =
+        micGestureRequired || listenOptions.isAutoStart
+          ? { ...listenOptions, skipCue: true }
+          : listenOptions;
+      if (!onboardingCompleted && screen === "home") {
+        startOnboardingVoice(nextOptions);
       } else {
         handleVoiceCommand(nextOptions);
       }
@@ -1405,35 +1708,47 @@ function PatientApp({ onStaffLoginClick }) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  // Intelligent mic activation only with explicit consent, granted browser permission, and compatible modes
+  // Intelligent mic activation only with granted permission, compatible modes, and after TTS instructions end
   useEffect(() => {
+    const isOnboardingVoiceReady =
+      !onboardingCompleted &&
+      screen === "home" &&
+      !hearingMode &&
+      !speechMode;
+
     const effectiveMicConsent =
       micConsentGiven ||
-      Boolean(onboardingCompleted && voiceControls && micPermissionState === "granted");
+      Boolean(
+        micPermissionState === "granted" &&
+          (isOnboardingVoiceReady || (onboardingCompleted && voiceControls))
+      );
 
     const greetingReady = screen !== "home" || startupGreetingSettled;
 
     const stageKey =
-      screen === "confirm"
-        ? `confirm-${pendingKey || pendingMessage}`
-        : screen === "waiting" && response
-          ? `response-${response.id}`
-          : screen === "waiting" && motorMode
-            ? `waiting-${messageId || "active"}`
-            : screen === "complete" && motorMode
-              ? "complete-ready"
-              : screen === "home"
-                ? "home-ready"
-                : "";
+      !onboardingCompleted && screen === "home"
+        ? "onboarding-home"
+        : screen === "confirm"
+          ? `confirm-${pendingKey || pendingMessage}`
+          : screen === "waiting" && response
+            ? `response-${response.id}`
+            : screen === "waiting" && motorMode
+              ? `waiting-${messageId || "active"}`
+              : screen === "complete" && motorMode
+                ? "complete-ready"
+                : screen === "home"
+                  ? "home-ready"
+                  : "";
 
     const canAutoListen =
-      onboardingCompleted &&
-      voiceControls &&
-      (audioAssistance || motorMode) &&
+      (isOnboardingVoiceReady ||
+        (onboardingCompleted &&
+          voiceControls &&
+          (audioAssistance || motorMode) &&
+          (audioAssistance ? !hearingMode || motorMode : motorMode))) &&
       effectiveMicConsent &&
       micPermissionState === "granted" &&
       !speechMode &&
-      (audioAssistance ? (!hearingMode || motorMode) : motorMode) &&
       speechRecognitionSupported &&
       greetingReady &&
       !micGestureRequired &&
@@ -1446,6 +1761,7 @@ function PatientApp({ onStaffLoginClick }) {
 
     console.info("[SwarSetu Voice] Auto-listen check:", {
       canAutoListen,
+      isOnboardingVoiceReady,
       stageKey,
       prevStage: autoListenStageRef.current,
       voiceRestartNonce,
@@ -1477,7 +1793,7 @@ function PatientApp({ onStaffLoginClick }) {
       autoListenStageRef.current = stageKey;
       shortcutHandlersRef.current.toggleVoiceListening?.({
         isAutoStart: true,
-        skipCue: audioBlocked || hearingMode
+        skipCue: true
       });
     }, 180);
 
@@ -1549,6 +1865,7 @@ function PatientApp({ onStaffLoginClick }) {
 
   const lifecycleSteps = [
     { key: "submitted", label: t.statusSubmitted },
+    { key: "received", label: t.statusReceived },
     { key: "in_progress", label: t.statusInProgress },
     { key: "staff_responded", label: t.statusStaffResponded },
     {
@@ -1562,12 +1879,14 @@ function PatientApp({ onStaffLoginClick }) {
 
   const activeStepIndex =
     status === "completed" || status === "further_assistance"
-      ? 3
+      ? 4
       : status === "staff_responded" || status === "repeat_requested" || Boolean(response)
-        ? 2
-        : status === "in_progress" || status === "received"
-          ? 1
-          : 0;
+        ? 3
+        : status === "in_progress"
+          ? 2
+          : status === "received"
+            ? 1
+            : 0;
 
   return (
     <div className="app">
@@ -1682,7 +2001,12 @@ function PatientApp({ onStaffLoginClick }) {
             <button
               type="button"
               className="voice-button"
-              onClick={() => handleVoiceCommand({ skipCue: true })}
+              data-skip-audio-unlock="true"
+              onClick={() =>
+                shortcutHandlersRef.current.toggleVoiceListening?.({
+                  skipCue: true
+                })
+              }
             >
               <Mic size={19} aria-hidden="true" /> {t.startListeningButton}
             </button>
@@ -1704,29 +2028,10 @@ function PatientApp({ onStaffLoginClick }) {
 
         <section className="shortcuts-bar" aria-label={t.shortcutsHeading}>
           <p className="shortcuts-summary">{t.shortcutsSummary}</p>
-          <div className="shortcuts-actions">
-            {!hearingMode && speechSupported && (
-              <button
-                type="button"
-                className="listen-button"
-                onClick={speakContextualPrompt}
-              >
-                <RotateCcw size={18} aria-hidden="true" /> {t.replayInstructionsButton}
-              </button>
-            )}
-            {(screen === "home" || !onboardingCompleted) && !hearingMode && (
-              <button
-                type="button"
-                className="listen-button"
-                onClick={readAllCategoriesAloud}
-              >
-                <Volume2 size={18} aria-hidden="true" /> {t.readCategoriesButton}
-              </button>
-            )}
-          </div>
         </section>
 
-        {voiceControls &&
+        {((!onboardingCompleted && !hearingMode) ||
+          (voiceControls && (!hearingMode || motorMode))) &&
           !speechMode &&
           (screen === "home" ||
             screen === "confirm" ||
@@ -1786,6 +2091,7 @@ function PatientApp({ onStaffLoginClick }) {
                         <button
                           type="button"
                           className="listen-button"
+                          data-skip-audio-unlock="true"
                           onClick={activateMicrophoneFlow}
                         >
                           <Mic size={18} aria-hidden="true" />{" "}
@@ -1799,14 +2105,11 @@ function PatientApp({ onStaffLoginClick }) {
                     <button
                       type="button"
                       className="voice-button"
+                      data-skip-audio-unlock="true"
                       onClick={() => {
-                        if (listeningCommand) {
-                          stopListening();
-                        } else {
-                          handleVoiceCommand(
-                            micGestureRequired ? { skipCue: true } : {}
-                          );
-                        }
+                        shortcutHandlersRef.current.toggleVoiceListening?.(
+                          micGestureRequired ? { skipCue: true } : {}
+                        );
                       }}
                     >
                       {listeningCommand ? (
@@ -1825,6 +2128,59 @@ function PatientApp({ onStaffLoginClick }) {
                       </p>
                     )}
                   </div>
+                  {lastTranscript && (
+                    <div className="voice-transcript-preview" role="status" aria-live="polite">
+                      <strong>{t.transcriptPreviewLabel}:</strong> <span>"{lastTranscript}"</span>
+                    </div>
+                  )}
+                  {onboardingCompleted && (
+                  <div className="voice-quick-actions" aria-label={t.voiceQuickActionsLabel}>
+                    <button
+                      type="button"
+                      className="voice-chip-btn"
+                      onClick={() => setShowA11yPanel(true)}
+                    >
+                      {t.openAccessibilityButton}
+                    </button>
+                    <button
+                      type="button"
+                      className="voice-chip-btn"
+                      onClick={() => {
+                        const latestReq = sessionRequests[0];
+                        const activeStatus = status || latestReq?.status;
+                        const msg = activeStatus
+                          ? `${t.trackingHeading}: ${t[getStatusTranslationKey(activeStatus)]}`
+                          : t.voiceCommandNoStatus;
+                        setVoiceFeedback(msg);
+                        announce(msg);
+                        if (audioAssistance && !hearingMode) speak(msg);
+                      }}
+                    >
+                      {t.readStatusButton}
+                    </button>
+                    <button
+                      type="button"
+                      className="voice-chip-btn"
+                      onClick={() => {
+                        const latestResp = response || sessionResponses[sessionResponses.length - 1];
+                        if (!latestResp?.message) {
+                          setVoiceFeedback(t.voiceCommandNoResponse);
+                          announce(t.voiceCommandNoResponse);
+                          if (audioAssistance && !hearingMode) speak(t.voiceCommandNoResponse);
+                        } else {
+                          const msg = `${t.response}: ${latestResp.message}`;
+                          setVoiceFeedback(msg);
+                          announce(msg);
+                          if (audioAssistance && !hearingMode) {
+                            speak(latestResp.message, { lang: latestResp.language || language });
+                          }
+                        }
+                      }}
+                    >
+                      {t.readResponseButton}
+                    </button>
+                  </div>
+                  )}
                   <p className="voice-command-hint">{t.voiceCommandHint}</p>
                 </>
               ) : (
@@ -1852,6 +2208,7 @@ function PatientApp({ onStaffLoginClick }) {
               <AlertTriangle size={22} aria-hidden="true" />
               <span>{t.emergencyBypass}</span>
             </button>
+            <p className="emergency-disclaimer">{t.emergencyDisclaimer}</p>
           </section>
         )}
 
@@ -1901,6 +2258,7 @@ function PatientApp({ onStaffLoginClick }) {
                 <button
                   type="button"
                   className="voice-button"
+                  data-skip-audio-unlock="true"
                   onClick={() => {
                     if (micPermissionState === "granted") {
                       startOnboardingVoice();
@@ -1926,6 +2284,7 @@ function PatientApp({ onStaffLoginClick }) {
                   <button
                     type="button"
                     className="listen-button"
+                    data-skip-audio-unlock="true"
                     onClick={activateMicrophoneFlow}
                   >
                     <Mic size={18} aria-hidden="true" />{" "}
@@ -1934,10 +2293,16 @@ function PatientApp({ onStaffLoginClick }) {
                 )}
             </div>
 
-            {voiceFeedback && !voiceControls && (
+            {voiceFeedback && hearingMode && (
               <p role="status" className="voice-feedback">
                 {voiceFeedback}
               </p>
+            )}
+
+            {lastTranscript && hearingMode && (
+              <div className="voice-transcript-preview" role="status" aria-live="polite">
+                <strong>{t.transcriptPreviewLabel}:</strong> <span>"{lastTranscript}"</span>
+              </div>
             )}
 
             {(!speechSupported || !voiceAvailableForLanguage) && (
@@ -2243,6 +2608,75 @@ function PatientApp({ onStaffLoginClick }) {
                 )}
               </div>
             )}
+
+            {onboardingCompleted && sessionRequests.length > 0 && (
+              <section className="session-history home-history" aria-labelledby="home-history-heading">
+                <div className="history-header-row">
+                  <h3 id="home-history-heading">
+                    {t.sessionRequestsTitle} ({sessionRequests.length})
+                  </h3>
+                  <button
+                    type="button"
+                    className="listen-button"
+                    onClick={() => setShowHistory((prev) => !prev)}
+                    aria-expanded={showHistory}
+                  >
+                    {showHistory ? t.hideHistoryButton : t.showHistoryButton}
+                  </button>
+                </div>
+                {showHistory && (
+                  <ul>
+                    {sessionRequests.map((item) => {
+                      const itemResponses = sessionResponses.filter(
+                        (resp) => resp.messageId === item.id
+                      );
+                      const timeLabel = item.createdAt
+                        ? new Date(item.createdAt).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit"
+                          })
+                        : "";
+                      return (
+                        <li key={item.id} className="history-card-item">
+                          <div className="history-item-top">
+                            <strong>{item.message}</strong>
+                            <span className="history-status-pill">
+                              {t[getStatusTranslationKey(item.status)]}
+                            </span>
+                          </div>
+                          {timeLabel && (
+                            <small className="history-time">
+                              {t.sentAtLabel}: {timeLabel}
+                            </small>
+                          )}
+                          {itemResponses.length > 0 && (
+                            <div className="history-replies">
+                              {itemResponses.map((resp) => (
+                                <div key={resp.id} className="history-reply-row">
+                                  <span>{resp.message}</span>
+                                  {!hearingMode && (
+                                    <button
+                                      type="button"
+                                      className="listen-button"
+                                      onClick={() =>
+                                        speak(resp.message, resp.language || language)
+                                      }
+                                      aria-label={`${t.speak}: ${resp.message}`}
+                                    >
+                                      <Volume2 size={16} aria-hidden="true" /> {t.speak}
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            )}
           </>
         )}
 
@@ -2280,7 +2714,44 @@ function PatientApp({ onStaffLoginClick }) {
                   {t.stopSpeaking}
                 </button>
               )}
+
+              {speechRecognitionSupported && !speechMode && !voiceControls && (
+                <button
+                  type="button"
+                  className="voice-button"
+                  onClick={() => {
+                    if (listeningCommand) {
+                      stopListening();
+                    } else {
+                      handleVoiceCommand(
+                        micGestureRequired ? { skipCue: true } : {}
+                      );
+                    }
+                  }}
+                >
+                  {listeningCommand ? (
+                    <MicOff size={20} aria-hidden="true" />
+                  ) : (
+                    <Mic size={20} aria-hidden="true" />
+                  )}
+                  <span>
+                    {listeningCommand ? t.stopListeningButton : t.voiceCommandButton}
+                  </span>
+                </button>
+              )}
             </div>
+
+            {voiceFeedback && !voiceControls && (
+              <p role="status" className="voice-feedback">
+                {voiceFeedback}
+              </p>
+            )}
+
+            {lastTranscript && !voiceControls && (
+              <div className="voice-transcript-preview" role="status" aria-live="polite">
+                <strong>{t.transcriptPreviewLabel}:</strong> <span>"{lastTranscript}"</span>
+              </div>
+            )}
 
             {error && (
               <div className="inline-error-box" role="alert">
@@ -2304,7 +2775,11 @@ function PatientApp({ onStaffLoginClick }) {
                   className="secondary-action-button"
                   onClick={() => {
                     hasNavigatedRef.current = true;
+                    autoListenStageRef.current = "";
                     stopSpeaking();
+                    setPendingMessage("");
+                    setPendingCategory("custom");
+                    setPendingKey("");
                     setScreen("home");
                   }}
                   disabled={submitting}
@@ -2329,6 +2804,12 @@ function PatientApp({ onStaffLoginClick }) {
             <p className="request-summary">
               {t.selected}: <strong>{submittedMessage}</strong>
             </p>
+
+            {deliveryConfirmed && (
+              <p className="delivery-confirmed-badge" role="status">
+                <CheckCircle2 size={16} aria-hidden="true" /> {t.deliveryConfirmedNote}
+              </p>
+            )}
 
             <div className="tracking-card" aria-label={t.trackingHeading}>
               <h3>{t.trackingHeading}: {t[getStatusTranslationKey(status)]}</h3>
@@ -2364,7 +2845,44 @@ function PatientApp({ onStaffLoginClick }) {
                   {t.stopSpeaking}
                 </button>
               )}
+
+              {speechRecognitionSupported && !speechMode && !voiceControls && (
+                <button
+                  type="button"
+                  className="voice-button"
+                  onClick={() => {
+                    if (listeningCommand) {
+                      stopListening();
+                    } else {
+                      handleVoiceCommand(
+                        micGestureRequired ? { skipCue: true } : {}
+                      );
+                    }
+                  }}
+                >
+                  {listeningCommand ? (
+                    <MicOff size={20} aria-hidden="true" />
+                  ) : (
+                    <Mic size={20} aria-hidden="true" />
+                  )}
+                  <span>
+                    {listeningCommand ? t.stopListeningButton : t.voiceCommandButton}
+                  </span>
+                </button>
+              )}
             </div>
+
+            {voiceFeedback && !voiceControls && (
+              <p role="status" className="voice-feedback">
+                {voiceFeedback}
+              </p>
+            )}
+
+            {lastTranscript && !voiceControls && (
+              <div className="voice-transcript-preview" role="status" aria-live="polite">
+                <strong>{t.transcriptPreviewLabel}:</strong> <span>"{lastTranscript}"</span>
+              </div>
+            )}
 
             {error && (
               <div className="inline-error-box" role="alert">
@@ -2490,12 +3008,53 @@ function PatientApp({ onStaffLoginClick }) {
               <div className="session-history">
                 <h3>{t.sessionRequestsTitle}</h3>
                 <ul>
-                  {sessionRequests.map((item) => (
-                    <li key={item.id}>
-                      <span>{item.message}</span>
-                      <span>{t[getStatusTranslationKey(item.status)]}</span>
-                    </li>
-                  ))}
+                  {sessionRequests.map((item) => {
+                    const itemResponses = sessionResponses.filter(
+                      (resp) => resp.messageId === item.id
+                    );
+                    const timeLabel = item.createdAt
+                      ? new Date(item.createdAt).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit"
+                        })
+                      : "";
+                    return (
+                      <li key={item.id} className="history-card-item">
+                        <div className="history-item-top">
+                          <strong>{item.message}</strong>
+                          <span className="history-status-pill">
+                            {t[getStatusTranslationKey(item.status)]}
+                          </span>
+                        </div>
+                        {timeLabel && (
+                          <small className="history-time">
+                            {t.sentAtLabel}: {timeLabel}
+                          </small>
+                        )}
+                        {itemResponses.length > 0 && (
+                          <div className="history-replies">
+                            {itemResponses.map((resp) => (
+                              <div key={resp.id} className="history-reply-row">
+                                <span>{resp.message}</span>
+                                {!hearingMode && (
+                                  <button
+                                    type="button"
+                                    className="listen-button"
+                                    onClick={() =>
+                                      speak(resp.message, resp.language || language)
+                                    }
+                                    aria-label={`${t.speak}: ${resp.message}`}
+                                  >
+                                    <Volume2 size={16} aria-hidden="true" /> {t.speak}
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             )}

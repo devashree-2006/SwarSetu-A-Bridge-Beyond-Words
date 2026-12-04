@@ -27,6 +27,7 @@ function ResponsePanel({
   sending = false,
   updatingStatus = false,
   sendError = "",
+  actionSuccess = "",
   staffLanguage = "en",
   t,
   onSendResponse,
@@ -216,6 +217,14 @@ function ResponsePanel({
           <button
             type="button"
             className="status-action-btn"
+            onClick={() => onUpdateStatus?.(selectedRequest, "received")}
+            disabled={updatingStatus || selectedRequest.status === "received"}
+          >
+            {t.markReceived}
+          </button>
+          <button
+            type="button"
+            className="status-action-btn"
             onClick={() => onUpdateStatus?.(selectedRequest, "in_progress")}
             disabled={updatingStatus || selectedRequest.status === "in_progress"}
           >
@@ -337,6 +346,12 @@ function ResponsePanel({
       {(validationError || sendError) && (
         <p className="panel-error" role="alert">
           {validationError || sendError}
+        </p>
+      )}
+
+      {actionSuccess && !validationError && !sendError && (
+        <p className="panel-success" role="status" aria-live="polite">
+          {actionSuccess}
         </p>
       )}
 

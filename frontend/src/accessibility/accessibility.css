@@ -5,15 +5,14 @@ html {
 
 .a11y-panel {
   width: 100%;
-  max-width: 420px;
-  padding: 20px;
-  margin: 16px auto;
-  background: #ffffff;
-  color: #222222;
-  border: 1px solid #d5dce5;
-  border-radius: 14px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
-  font-family: Arial, sans-serif;
+  max-width: 680px;
+  padding: 22px 24px;
+  margin: 0 auto 16px;
+  background: var(--ss-surface, #ffffff);
+  color: var(--ss-text, #102a43);
+  border: 1px solid var(--ss-border, #d5e0ea);
+  border-radius: 16px;
+  box-shadow: var(--ss-shadow-md, 0 8px 24px rgba(15, 41, 66, 0.08));
 }
 
 .a11y-panel h2 {
@@ -55,12 +54,12 @@ html {
   min-width: 44px;
   min-height: 44px;
   padding: 10px 14px;
-  border: 1px solid #315c9b;
-  border-radius: 8px;
-  background: #edf4ff;
-  color: #173e75;
-  font-size: 1rem;
-  font-weight: 600;
+  border: 1.5px solid var(--ss-teal-border, #99d6d0);
+  border-radius: 10px;
+  background: var(--ss-teal-soft, #e6f4f3);
+  color: var(--ss-teal-800, #115e59);
+  font-size: 0.94rem;
+  font-weight: 700;
   cursor: pointer;
 }
 
@@ -80,10 +79,10 @@ html {
 }
 
 .a11y-toggle input {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   flex-shrink: 0;
-  accent-color: #245da8;
+  accent-color: var(--ss-teal-700, #0f766e);
 }
 
 .a11y-stop,
@@ -118,8 +117,8 @@ html {
 .a11y-panel button:focus-visible,
 .a11y-panel select:focus-visible,
 .a11y-panel input:focus-visible {
-  outline: 3px solid #145dcc;
-  outline-offset: 3px;
+  outline: 3px solid var(--ss-teal-700, #0f766e);
+  outline-offset: 2px;
 }
 
 /* High contrast mode */
@@ -136,6 +135,7 @@ html[data-a11y-contrast="high"] body :is(
 
 html[data-a11y-contrast="high"] body :is(
   .topbar,
+  .dashboard-header,
   .language-picker,
   .a11y-panel,
   .onboarding-card,
@@ -143,10 +143,16 @@ html[data-a11y-contrast="high"] body :is(
   .emergency-bypass,
   .voice-command-bar,
   .voice-status-pill,
+  .voice-transcript-preview,
+  .voice-chip-btn,
   .custom-section,
   .status-panel,
   .waiting-message,
   .staff-response,
+  .delivery-confirmed-badge,
+  .session-history,
+  .history-card-item,
+  .history-status-pill,
   .footer,
   .brand-icon,
   .welcome-icon,
@@ -161,7 +167,9 @@ html[data-a11y-contrast="high"] body :is(
   .a11y-inline-status,
   .a11y-error,
   .inline-error-box,
+  .dashboard-alert,
   .panel,
+  .panel-success,
   .stat-card,
   .request-item,
   .patient-message,
@@ -170,6 +178,9 @@ html[data-a11y-contrast="high"] body :is(
   .quick-replies-box,
   .translated-meaning,
   .a11y-badge,
+  .unread-pill,
+  .responded-pill,
+  .urgent-pill,
   .skip-link:focus
 ) {
   background: #ffffff !important;
