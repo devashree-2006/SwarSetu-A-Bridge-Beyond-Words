@@ -1,9 +1,9 @@
-
 import {
+  AlertTriangle,
+  CheckCircle,
   ClipboardList,
   Clock,
-  CheckCircle,
-  AlertCircle
+  Loader2
 } from "lucide-react";
 
 function StatsCards({ requests, t }) {
@@ -18,26 +18,39 @@ function StatsCards({ requests, t }) {
     {
       key: "pending",
       title: t.statPending,
-      value: requests.filter(r => r.status === "pending").length,
+      value: requests.filter(
+        (r) => r.status === "submitted" || r.status === "received"
+      ).length,
       icon: Clock,
       color: "orange"
     },
     {
-      key: "responded",
-      title: t.statResponded,
+      key: "inProgress",
+      title: t.statInProgress,
       value: requests.filter(
-        r => r.status === "awaiting_confirmation" || r.status === "completed"
+        (r) =>
+          r.status === "in_progress" ||
+          r.status === "staff_responded" ||
+          r.status === "repeat_requested" ||
+          r.status === "further_assistance"
       ).length,
+      icon: Loader2,
+      color: "teal"
+    },
+    {
+      key: "completed",
+      title: t.statCompleted,
+      value: requests.filter((r) => r.status === "completed").length,
       icon: CheckCircle,
       color: "green"
     },
     {
-      key: "attention",
-      title: t.statAttention,
+      key: "urgent",
+      title: t.statUrgent,
       value: requests.filter(
-        r => r.status === "repeat_requested" || r.status === "help_requested"
+        (r) => r.priority === "urgent" && r.status !== "completed"
       ).length,
-      icon: AlertCircle,
+      icon: AlertTriangle,
       color: "red"
     }
   ];
@@ -50,7 +63,7 @@ function StatsCards({ requests, t }) {
         return (
           <article className="stat-card" key={stat.key}>
             <div className={`stat-icon ${stat.color}`}>
-              <Icon size={23} aria-hidden="true" />
+              <Icon size={22} aria-hidden="true" />
             </div>
 
             <div>

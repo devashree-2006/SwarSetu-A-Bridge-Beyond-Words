@@ -10,9 +10,10 @@ import {
   translate
 } from "../../shared/translations.js";
 import {
+  fetchMessageDetail,
   fetchPatientRequests,
-  fetchStaffResponses,
-  sendStaffResponse
+  sendStaffResponse,
+  updateMessageStatus
 } from "./services/api";
 import "./staffDashboard.css";
 
@@ -28,14 +29,24 @@ function loadStaffLanguage() {
   }
 }
 
-function StaffDashboard() {
+function StaffDashboard({
+  staffUser,
+  onLogout,
+  onAuthExpired,
+  onBackToPatient
+}) {
   const [staffLanguage, setStaffLanguage] = useState(loadStaffLanguage);
   const [requests, setRequests] = useState([]);
   const [selectedRequestId, setSelectedRequestId] = useState(null);
-  const [selectedResponses, setSelectedResponses] = useState([]);
+  const [selectedDetail, setSelectedDetail] = useState(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [urgencyFilter, setUrgencyFilter] = useState("all");
+  const [sortOrder, setSortOrder] = useState("urgent_first");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
   const [sendError, setSendError] = useState("");
 
   useEffect(() => {
@@ -57,34 +68,41 @@ function StaffDashboard() {
     [staffLanguage]
   );
 
-  const loadRequests = useCallback(async ({ signal, initial = false } = {}) => {
-    if (initial) {
-      setLoading(true);
-    }
-
-    try {
-      const data = await fetchPatientRequests({}, { signal });
-      const sorted = [...data].sort(
-        (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
-      );
-
-      setRequests(sorted);
-      setError("");
-      setSelectedRequestId((previousId) => {
-        if (previousId && sorted.some((item) => item.id === previousId)) {
-          return previousId;
-        }
-        return sorted[0]?.id ?? null;
-      });
-    } catch (err) {
-      if (err.name === "AbortError") return;
-      setError(err.message || t.loadError);
-    } finally {
+  const loadRequests = useCallback(
+    async ({ signal, initial = false } = {}) => {
       if (initial) {
-        setLoading(false);
+        setLoading(true);
       }
-    }
-  }, [t.loadError]);
+
+      try {
+        const data = await fetchPatientRequests(
+          { sort: "newest" },
+          { signal }
+        );
+
+        setRequests(data);
+        setError("");
+        setSelectedRequestId((previousId) => {
+          if (previousId && data.some((item) => item.id === previousId)) {
+            return previousId;
+          }
+          return data[0]?.id ?? null;
+        });
+      } catch (err) {
+        if (err.name === "AbortError") return;
+        if (err.status === 401) {
+          onAuthExpired?.();
+          return;
+        }
+        setError(err.message || t.loadError);
+      } finally {
+        if (initial) {
+          setLoading(false);
+        }
+      }
+    },
+    [onAuthExpired, t.loadError]
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -104,34 +122,72 @@ function StaffDashboard() {
     (request) => request.id === selectedRequestId
   );
 
-  const loadSelectedResponses = useCallback(
-    async (sessionId, signal) => {
-      if (!sessionId) {
-        setSelectedResponses([]);
+  const loadSelectedDetail = useCallback(
+    async (messageId, signal) => {
+      if (!messageId) {
+        setSelectedDetail(null);
         return;
       }
 
       try {
-        const data = await fetchStaffResponses(sessionId, { signal });
-        setSelectedResponses(data);
+        const detail = await fetchMessageDetail(messageId, { signal });
+        setSelectedDetail(detail);
       } catch (err) {
         if (err.name === "AbortError") return;
-        setSelectedResponses([]);
+        if (err.status === 401) {
+          onAuthExpired?.();
+          return;
+        }
+        setSelectedDetail(null);
       }
     },
-    []
+    [onAuthExpired]
   );
 
   useEffect(() => {
     const controller = new AbortController();
-    loadSelectedResponses(selectedRequest?.sessionId, controller.signal);
+    loadSelectedDetail(selectedRequest?.id, controller.signal);
 
     return () => controller.abort();
   }, [
-    selectedRequest?.sessionId,
+    selectedRequest?.id,
+    selectedRequest?.updatedAt,
     selectedRequest?.responseId,
-    loadSelectedResponses
+    loadSelectedDetail
   ]);
+
+  const filteredRequests = useMemo(() => {
+    const needle = searchQuery.trim().toLowerCase();
+
+    const filtered = requests.filter((item) => {
+      if (statusFilter !== "all" && item.status !== statusFilter) {
+        return false;
+      }
+      if (urgencyFilter !== "all" && item.priority !== urgencyFilter) {
+        return false;
+      }
+      if (needle) {
+        const matches =
+          item.message.toLowerCase().includes(needle) ||
+          item.sessionId.toLowerCase().includes(needle) ||
+          (item.category || "").toLowerCase().includes(needle);
+        if (!matches) return false;
+      }
+      return true;
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (sortOrder === "oldest") {
+        return new Date(a.createdAt) - new Date(b.createdAt);
+      }
+      if (sortOrder === "urgent_first") {
+        const aUrgent = a.priority === "urgent" && a.status !== "completed" ? 0 : 1;
+        const bUrgent = b.priority === "urgent" && b.status !== "completed" ? 0 : 1;
+        if (aUrgent !== bUrgent) return aUrgent - bUrgent;
+      }
+      return new Date(b.createdAt) - new Date(a.createdAt);
+    });
+  }, [requests, searchQuery, statusFilter, urgencyFilter, sortOrder]);
 
   async function handleSendResponse(request, message, language) {
     if (!request || sending) return false;
@@ -149,10 +205,14 @@ function StaffDashboard() {
 
       await Promise.all([
         loadRequests(),
-        loadSelectedResponses(request.sessionId)
+        loadSelectedDetail(request.id)
       ]);
       return true;
     } catch (err) {
+      if (err.status === 401) {
+        onAuthExpired?.();
+        return false;
+      }
       setSendError(err.message || t.sendError);
       return false;
     } finally {
@@ -160,11 +220,41 @@ function StaffDashboard() {
     }
   }
 
+  async function handleStatusUpdate(request, status) {
+    if (!request || updatingStatus) return;
+
+    setUpdatingStatus(true);
+    setSendError("");
+
+    try {
+      await updateMessageStatus({
+        messageId: request.id,
+        status
+      });
+
+      await Promise.all([
+        loadRequests(),
+        loadSelectedDetail(request.id)
+      ]);
+    } catch (err) {
+      if (err.status === 401) {
+        onAuthExpired?.();
+        return;
+      }
+      setSendError(err.message || t.statusUpdateError);
+    } finally {
+      setUpdatingStatus(false);
+    }
+  }
+
   return (
     <div className="app staff-dashboard">
       <DashboardHeader
+        staffUser={staffUser}
         staffLanguage={staffLanguage}
         onLanguageChange={setStaffLanguage}
+        onLogout={onLogout}
+        onBackToPatient={onBackToPatient}
         t={t}
       />
 
@@ -184,10 +274,18 @@ function StaffDashboard() {
 
         <div className="dashboard-content">
           <RequestList
-            requests={requests}
+            requests={filteredRequests}
             selectedRequest={selectedRequest}
             loading={loading}
             staffLanguage={staffLanguage}
+            searchQuery={searchQuery}
+            statusFilter={statusFilter}
+            urgencyFilter={urgencyFilter}
+            sortOrder={sortOrder}
+            onSearchChange={setSearchQuery}
+            onStatusFilterChange={setStatusFilter}
+            onUrgencyFilterChange={setUrgencyFilter}
+            onSortOrderChange={setSortOrder}
             t={t}
             onSelect={(request) => {
               setSelectedRequestId(request.id);
@@ -197,12 +295,15 @@ function StaffDashboard() {
 
           <ResponsePanel
             selectedRequest={selectedRequest}
-            responses={selectedResponses}
+            responses={selectedDetail?.responses || []}
+            history={selectedDetail?.history || []}
             sending={sending}
+            updatingStatus={updatingStatus}
             sendError={sendError}
             staffLanguage={staffLanguage}
             t={t}
             onSendResponse={handleSendResponse}
+            onUpdateStatus={handleStatusUpdate}
           />
         </div>
       </main>

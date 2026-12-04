@@ -148,6 +148,24 @@ textarea:focus-visible, a:focus-visible {
   cursor: pointer;
 }
 
+.staff-login-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid #c6d7ea;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #1f4f85;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.staff-login-link:hover {
+  background: #f0f6fd;
+}
+
 .a11y-drawer {
   margin-bottom: 22px;
 }
@@ -248,10 +266,152 @@ textarea:focus-visible, a:focus-visible {
   margin-bottom: 18px;
 }
 
+.onboarding-options-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+  text-align: left;
+}
+
+.onboarding-option-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 64px;
+  padding: 14px;
+  border: 2px solid #d5e3f2;
+  border-radius: 14px;
+  background: #f8fbff;
+  cursor: pointer;
+}
+
+.onboarding-option-card.active {
+  border-color: #0f766e;
+  background: #eefaf8;
+}
+
+.onboarding-option-card input {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  margin-top: 2px;
+  accent-color: #0f766e;
+}
+
+.onboarding-option-card strong {
+  display: block;
+  color: #1c3d5c;
+  font-size: 0.95rem;
+  margin-bottom: 4px;
+}
+
+.onboarding-option-card span {
+  display: block;
+  color: #53697f;
+  font-size: 0.83rem;
+  line-height: 1.4;
+}
+
 .onboarding-choices {
   display: grid;
   gap: 12px;
-  margin-top: 16px;
+  margin-top: 18px;
+}
+
+.onboarding-secondary-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.inline-error-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #fecdca;
+  background: #fef3f2;
+  color: #b42318;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.tracking-card {
+  margin: 18px 0;
+  padding: 16px;
+  border-radius: 14px;
+  background: #f4f9fd;
+  border: 1px solid #d6e6f5;
+  text-align: left;
+}
+
+.tracking-card h3 {
+  font-size: 0.95rem;
+  color: #1f4f85;
+  margin-bottom: 10px;
+}
+
+.tracking-steps {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tracking-step {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: #ffffff;
+  border: 1px solid #d6e2ef;
+  color: #6b7d93;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.tracking-step.done {
+  background: #e3f5f1;
+  border-color: #0f766e;
+  color: #0f5f59;
+}
+
+.session-history {
+  margin-top: 22px;
+  padding: 16px;
+  border-radius: 14px;
+  background: #f8fbff;
+  border: 1px solid #e1ebf6;
+  text-align: left;
+}
+
+.session-history h3 {
+  font-size: 0.95rem;
+  color: #244a70;
+  margin-bottom: 10px;
+}
+
+.session-history ul {
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.session-history li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.85rem;
+  color: #304965;
+  padding-top: 8px;
+  border-top: 1px solid #e6eef7;
+}
+
+.session-history li:first-child {
+  border-top: 0;
+  padding-top: 0;
 }
 
 .onboarding-choice {
@@ -727,6 +887,22 @@ textarea:focus-visible, a:focus-visible {
   .status-panel {
     padding: 25px 17px;
   }
+
+  .onboarding-options-grid,
+  .onboarding-secondary-row,
+  .tracking-steps {
+    grid-template-columns: 1fr;
+  }
+}
+
+html[data-a11y-motor="on"] button,
+html[data-a11y-motor="on"] select,
+html[data-a11y-motor="on"] .onboarding-option-card {
+  min-height: 54px;
+}
+
+html[data-a11y-motor="on"] .request-card {
+  min-height: 185px;
 }
 
 @media (max-width: 360px) {
@@ -742,4 +918,36 @@ textarea:focus-visible, a:focus-visible {
   .language-picker {
     padding: 9px;
   }
+}
+
+.audio-unlock-banner,
+.shortcuts-bar,
+.mic-permission-box {
+  background: #eff6ff;
+  border: 2px solid #2563eb;
+  border-radius: 14px;
+  padding: 14px 18px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.shortcuts-bar {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+}
+
+.shortcuts-summary {
+  margin: 0;
+  color: #334155;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.mic-permission-box {
+  background: #fff7ed;
+  border-color: #d97706;
 }

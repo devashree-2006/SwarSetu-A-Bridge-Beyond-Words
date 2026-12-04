@@ -1,5 +1,4 @@
-
-import { Clock, ChevronRight } from "lucide-react";
+import { AlertTriangle, ChevronRight, Clock, Search } from "lucide-react";
 import { getLanguageDisplayName } from "../../../shared/translations.js";
 import { getTranslatedPatientRequest } from "../../../shared/phrases.js";
 
@@ -20,15 +19,25 @@ function RequestList({
   selectedRequest,
   loading,
   staffLanguage = "en",
+  searchQuery = "",
+  statusFilter = "all",
+  urgencyFilter = "all",
+  sortOrder = "urgent_first",
+  onSearchChange,
+  onStatusFilterChange,
+  onUrgencyFilterChange,
+  onSortOrderChange,
   t,
   onSelect
 }) {
   const statusMap = {
-    pending: { label: t.statusPending, className: "new" },
-    awaiting_confirmation: { label: t.statusAwaiting, className: "awaiting" },
+    submitted: { label: t.statusSubmitted, className: "new" },
+    received: { label: t.statusReceived, className: "new" },
+    in_progress: { label: t.statusInProgress, className: "awaiting" },
+    staff_responded: { label: t.statusStaffResponded, className: "awaiting" },
     completed: { label: t.statusCompleted, className: "responded" },
-    repeat_requested: { label: t.statusRepeat, className: "repeat" },
-    help_requested: { label: t.statusHelp, className: "help-required" }
+    repeat_requested: { label: t.statusRepeatRequested, className: "repeat" },
+    further_assistance: { label: t.statusFurtherAssistance, className: "help-required" }
   };
 
   const countLabel =
@@ -47,6 +56,56 @@ function RequestList({
         </span>
       </div>
 
+      <div className="request-filters">
+        <div className="search-field">
+          <Search size={16} aria-hidden="true" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => onSearchChange?.(e.target.value)}
+            placeholder={t.searchPlaceholder}
+            aria-label={t.searchLabel}
+          />
+        </div>
+
+        <div className="filter-select-row">
+          <select
+            value={statusFilter}
+            onChange={(e) => onStatusFilterChange?.(e.target.value)}
+            aria-label={t.filterStatusLabel}
+          >
+            <option value="all">{t.allStatuses}</option>
+            <option value="submitted">{t.statusSubmitted}</option>
+            <option value="received">{t.statusReceived}</option>
+            <option value="in_progress">{t.statusInProgress}</option>
+            <option value="staff_responded">{t.statusStaffResponded}</option>
+            <option value="repeat_requested">{t.statusRepeatRequested}</option>
+            <option value="further_assistance">{t.statusFurtherAssistance}</option>
+            <option value="completed">{t.statusCompleted}</option>
+          </select>
+
+          <select
+            value={urgencyFilter}
+            onChange={(e) => onUrgencyFilterChange?.(e.target.value)}
+            aria-label={t.filterUrgencyLabel}
+          >
+            <option value="all">{t.allUrgencies}</option>
+            <option value="urgent">{t.urgentOnly}</option>
+            <option value="normal">{t.normalOnly}</option>
+          </select>
+
+          <select
+            value={sortOrder}
+            onChange={(e) => onSortOrderChange?.(e.target.value)}
+            aria-label={t.sortLabel}
+          >
+            <option value="urgent_first">{t.sortUrgentFirst}</option>
+            <option value="newest">{t.sortNewest}</option>
+            <option value="oldest">{t.sortOldest}</option>
+          </select>
+        </div>
+      </div>
+
       <div className="request-list">
         {loading && requests.length === 0 && (
           <p className="empty-state">{t.loadingRequests}</p>
@@ -54,7 +113,7 @@ function RequestList({
 
         {requests.map((request) => {
           const statusInfo = statusMap[request.status] || {
-            label: request.status || t.statusPending,
+            label: request.status || t.statusSubmitted,
             className: "new"
           };
           const languageLabel = getLanguageDisplayName(
@@ -74,6 +133,8 @@ function RequestList({
             translatedMeaning && translatedMeaning !== request.message
               ? `${request.message} (${translatedMeaning})`
               : request.message;
+          const isUrgent =
+            request.priority === "urgent" && request.status !== "completed";
 
           return (
             <button
@@ -81,7 +142,7 @@ function RequestList({
               key={request.id}
               className={`request-item ${
                 selectedRequest?.id === request.id ? "selected" : ""
-              }`}
+              } ${isUrgent ? "urgent-item" : ""}`}
               onClick={() => onSelect(request)}
             >
               <div className="request-avatar">
@@ -90,7 +151,15 @@ function RequestList({
 
               <div className="request-details">
                 <div className="request-title">
-                  <strong>{request.sessionId}</strong>
+                  <div className="request-title-left">
+                    <strong>{request.sessionId}</strong>
+                    {isUrgent && (
+                      <span className="urgent-pill">
+                        <AlertTriangle size={12} aria-hidden="true" />
+                        {t.urgentBadge}
+                      </span>
+                    )}
+                  </div>
 
                   <span className={`status ${statusInfo.className}`}>
                     {statusInfo.label}

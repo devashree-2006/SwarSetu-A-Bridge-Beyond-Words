@@ -1,8 +1,14 @@
-
-import { Bell, HeartPulse, Languages, UserRound } from "lucide-react";
+import { ArrowLeft, HeartPulse, Languages, LogOut, UserRound } from "lucide-react";
 import { SUPPORTED_LANGUAGES } from "../../../shared/translations.js";
 
-function DashboardHeader({ staffLanguage = "en", onLanguageChange, t }) {
+function DashboardHeader({
+  staffUser,
+  staffLanguage = "en",
+  onLanguageChange,
+  onLogout,
+  onBackToPatient,
+  t
+}) {
   return (
     <header className="dashboard-header">
       <div className="brand">
@@ -32,13 +38,16 @@ function DashboardHeader({ staffLanguage = "en", onLanguageChange, t }) {
           </select>
         </div>
 
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t.notificationsLabel}
-        >
-          <Bell size={21} aria-hidden="true" />
-        </button>
+        {onBackToPatient && (
+          <button
+            type="button"
+            className="header-nav-button"
+            onClick={onBackToPatient}
+          >
+            <ArrowLeft size={17} aria-hidden="true" />
+            <span>{t.backToPatient}</span>
+          </button>
+        )}
 
         <div className="staff-profile">
           <div className="profile-icon">
@@ -46,10 +55,21 @@ function DashboardHeader({ staffLanguage = "en", onLanguageChange, t }) {
           </div>
 
           <div>
-            <strong>{t.staffName}</strong>
-            <span>{t.staffRole}</span>
+            <strong>{staffUser?.displayName || t.staffName}</strong>
+            <span>{staffUser?.username || t.staffRole}</span>
           </div>
         </div>
+
+        {onLogout && (
+          <button
+            type="button"
+            className="logout-button"
+            onClick={onLogout}
+          >
+            <LogOut size={17} aria-hidden="true" />
+            <span>{t.logoutButton}</span>
+          </button>
+        )}
       </div>
     </header>
   );

@@ -30,15 +30,28 @@ export function AccessibilityPanel({
     setVoiceControls,
     hearingMode,
     setHearingMode,
+    motorMode,
+    setMotorMode,
     replayOnboarding,
     speechSupported,
     speechRecognitionSupported,
+    micPermissionState,
+    requestMicrophonePermission,
     voiceAvailableForLanguage,
     isSpeaking,
     stopSpeaking,
     speechError,
     t
   } = useAccessibility();
+
+  const micStatusText =
+    micPermissionState === "granted"
+      ? t("micGranted")
+      : micPermissionState === "denied"
+        ? t("micDenied")
+        : micPermissionState === "unsupported" || micPermissionState === "unavailable"
+          ? t("micUnsupported")
+          : t("micPrompt");
 
   const handleReplay = () => {
     replayOnboarding();
@@ -154,6 +167,15 @@ export function AccessibilityPanel({
         <span>{t("hearingMode")}</span>
       </label>
 
+      <label className="a11y-toggle">
+        <input
+          type="checkbox"
+          checked={motorMode}
+          onChange={e => setMotorMode(e.target.checked)}
+        />
+        <span>{t("motorMode")}</span>
+      </label>
+
       {(!speechSupported || !voiceAvailableForLanguage) && (
         <p role="status" className="a11y-voice-note">
           {!speechSupported ? t("speechUnavailable") : t("voiceUnavailableForLang")}
@@ -166,7 +188,23 @@ export function AccessibilityPanel({
         </p>
       )}
 
+      {speechRecognitionSupported && !speechMode && (
+        <p role="status" className="a11y-voice-note">
+          {t("micStatusLabel")}: {micStatusText}
+        </p>
+      )}
+
       <div className="a11y-panel-actions">
+        {speechRecognitionSupported && !speechMode && micPermissionState !== "granted" && (
+          <button
+            type="button"
+            className="a11y-replay"
+            onClick={() => requestMicrophonePermission()}
+          >
+            {t("enableMicButton")}
+          </button>
+        )}
+
         {isSpeaking && (
           <button
             type="button"

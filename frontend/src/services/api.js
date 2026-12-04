@@ -1,81 +1,240 @@
 const API_BASE_URL = (
-  import.meta.env.VITE_API_URL || "http://localhost:5000"
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.DEV ? "http://localhost:5000" : "")
 ).replace(/\/+$/, "");
 
+const STAFF_TOKEN_KEY = "swarsetu-staff-token";
+
+export function getStoredStaffToken() {
+  try {
+    return sessionStorage.getItem(STAFF_TOKEN_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setStoredStaffToken(token) {
+  try {
+    if (token) {
+      sessionStorage.setItem(STAFF_TOKEN_KEY, token);
+    } else {
+      sessionStorage.removeItem(STAFF_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore sessionStorage failures; cookie auth still works where permitted.
+  }
+}
+
 async function apiRequest(path, options = {}) {
-  const { headers, ...rest } = options;
+  const { headers = {}, includeStaffAuth = false, sessionToken, ...rest } = options;
+
+  const finalHeaders = {
+    ...(rest.body ? { "Content-Type": "application/json" } : {}),
+    ...headers
+  };
+
+  if (includeStaffAuth) {
+    const token = getStoredStaffToken();
+    if (token && !finalHeaders.Authorization) {
+      finalHeaders.Authorization = `Bearer ${token}`;
+    }
+  }
+
+  if (sessionToken && !finalHeaders["X-Session-Token"]) {
+    finalHeaders["X-Session-Token"] = sessionToken;
+  }
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...rest,
-    headers: {
-      ...(rest.body ? { "Content-Type": "application/json" } : {}),
-      ...headers
-    }
+    credentials: "include",
+    headers: finalHeaders
   });
 
   const payload = await response.json().catch(() => ({}));
 
   if (!response.ok || payload.success === false) {
-    throw new Error(
+    const error = new Error(
       payload.error ||
         payload.message ||
         `Request failed with status ${response.status}`
     );
+    error.status = response.status;
+    error.retryAfterSeconds = payload.retryAfterSeconds;
+    throw error;
   }
 
   return payload;
 }
 
+// Staff Auth APIs
+export async function loginStaff({ username, password }) {
+  const payload = await apiRequest("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ username, password })
+  });
+
+  if (payload.data?.token) {
+    setStoredStaffToken(payload.data.token);
+  }
+
+  return payload.data;
+}
+
+export async function logoutStaff() {
+  try {
+    await apiRequest("/api/auth/logout", {
+      method: "POST",
+      includeStaffAuth: true
+    });
+  } finally {
+    setStoredStaffToken("");
+  }
+}
+
+export async function fetchCurrentStaff({ signal } = {}) {
+  try {
+    const payload = await apiRequest("/api/auth/me", {
+      method: "GET",
+      includeStaffAuth: true,
+      signal
+    });
+    return payload.data?.user || null;
+  } catch (err) {
+    if (err.status === 401) {
+      setStoredStaffToken("");
+      return null;
+    }
+    throw err;
+  }
+}
+
+// Patient APIs
 export async function createPatientRequest({
   sessionId,
+  sessionToken,
   message,
+  category = "custom",
+  priority,
   language = "en",
-  accessibilityMode = []
+  accessibilityMode = [],
+  clientRequestKey
 }) {
   const payload = await apiRequest("/api/messages", {
     method: "POST",
+    sessionToken,
     body: JSON.stringify({
       sessionId,
       message,
+      category,
+      ...(priority ? { priority } : {}),
       language,
-      accessibilityMode
+      accessibilityMode,
+      ...(clientRequestKey ? { clientRequestKey } : {})
     })
   });
 
   return payload.data;
 }
 
-export async function fetchPatientRequests(
-  { sessionId, status } = {},
+export async function fetchSessionRequests(
+  sessionId,
+  sessionToken,
   { signal } = {}
 ) {
-  const params = new URLSearchParams();
-
-  if (sessionId) {
-    params.set("sessionId", sessionId);
-  }
-
-  if (status) {
-    params.set("status", status);
-  }
-
-  const query = params.toString();
   const payload = await apiRequest(
-    `/api/messages${query ? `?${query}` : ""}`,
-    { method: "GET", signal }
+    `/api/messages/session/${encodeURIComponent(sessionId)}`,
+    {
+      method: "GET",
+      sessionToken,
+      signal
+    }
   );
 
   return payload.data || [];
 }
 
-export async function fetchStaffResponses(sessionId, { signal } = {}) {
+export async function fetchStaffResponses(
+  sessionId,
+  { sessionToken, includeStaffAuth = false, signal } = {}
+) {
   const params = new URLSearchParams({ sessionId });
   const payload = await apiRequest(`/api/responses?${params.toString()}`, {
     method: "GET",
+    sessionToken,
+    includeStaffAuth,
     signal
   });
 
   return payload.data || [];
+}
+
+export async function confirmPatientResponse({
+  messageId,
+  status,
+  sessionToken
+}) {
+  const payload = await apiRequest(
+    `/api/messages/${encodeURIComponent(messageId)}/confirmation`,
+    {
+      method: "POST",
+      sessionToken,
+      body: JSON.stringify({ status })
+    }
+  );
+
+  return payload.data;
+}
+
+// Protected Staff APIs
+export async function fetchPatientRequests(
+  { sessionId, status, priority, search, sort } = {},
+  { signal } = {}
+) {
+  const params = new URLSearchParams();
+
+  if (sessionId) params.set("sessionId", sessionId);
+  if (status && status !== "all") params.set("status", status);
+  if (priority && priority !== "all") params.set("priority", priority);
+  if (search) params.set("search", search);
+  if (sort) params.set("sort", sort);
+
+  const query = params.toString();
+  const payload = await apiRequest(
+    `/api/messages${query ? `?${query}` : ""}`,
+    {
+      method: "GET",
+      includeStaffAuth: true,
+      signal
+    }
+  );
+
+  return payload.data || [];
+}
+
+export async function fetchMessageDetail(messageId, { signal } = {}) {
+  const payload = await apiRequest(
+    `/api/messages/${encodeURIComponent(messageId)}`,
+    {
+      method: "GET",
+      includeStaffAuth: true,
+      signal
+    }
+  );
+
+  return payload.data;
+}
+
+export async function updateMessageStatus({ messageId, status, note }) {
+  const payload = await apiRequest(
+    `/api/messages/${encodeURIComponent(messageId)}/status`,
+    {
+      method: "PATCH",
+      includeStaffAuth: true,
+      body: JSON.stringify({ status, ...(note ? { note } : {}) })
+    }
+  );
+
+  return payload.data;
 }
 
 export async function sendStaffResponse({
@@ -86,6 +245,7 @@ export async function sendStaffResponse({
 }) {
   const payload = await apiRequest("/api/responses", {
     method: "POST",
+    includeStaffAuth: true,
     body: JSON.stringify({
       sessionId,
       messageId,
@@ -93,18 +253,6 @@ export async function sendStaffResponse({
       language
     })
   });
-
-  return payload.data;
-}
-
-export async function confirmPatientResponse({ messageId, status }) {
-  const payload = await apiRequest(
-    `/api/messages/${encodeURIComponent(messageId)}/confirmation`,
-    {
-      method: "POST",
-      body: JSON.stringify({ status })
-    }
-  );
 
   return payload.data;
 }

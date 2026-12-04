@@ -19,6 +19,21 @@ export const PATIENT_REQUEST_PHRASES = {
     hi: "मुझे दवा चाहिए",
     kn: "ನನಗೆ ಔಷಧಿ ಬೇಕು"
   },
+  pain: {
+    en: "I am in pain",
+    hi: "मुझे दर्द हो रहा है",
+    kn: "ನನಗೆ ನೋವಾಗುತ್ತಿದೆ"
+  },
+  bathroom: {
+    en: "I need the bathroom",
+    hi: "मुझे बाथरूम जाना है",
+    kn: "ನನಗೆ ಬಾತ್‌ರೂಮ್‌ಗೆ ಹೋಗಬೇಕು"
+  },
+  blanket: {
+    en: "I need a blanket",
+    hi: "मुझे कंबल चाहिए",
+    kn: "ನನಗೆ ಕಂಬಳಿ ಬೇಕು"
+  },
   help: {
     en: "I need help",
     hi: "मुझे मदद चाहिए",
@@ -79,6 +94,14 @@ export const STAFF_QUICK_REPLIES = [
       hi: "पीने का पानी अभी आ रहा है।",
       kn: "ಕುಡಿಯುವ ನೀರು ಈಗ ಬರುತ್ತಿದೆ."
     }
+  },
+  {
+    id: "staffComing",
+    text: {
+      en: "A nurse is coming to assist you now.",
+      hi: "नर्स अभी आपकी मदद के लिए आ रही हैं।",
+      kn: "ನರ್ಸ್ ಈಗ ನಿಮ್ಮ ಸಹಾಯಕ್ಕೆ ಬರುತ್ತಿದ್ದಾರೆ."
+    }
   }
 ];
 
@@ -87,7 +110,7 @@ export function findKnownPatientRequestKey(message) {
   if (!normalized) return null;
 
   for (const [key, labels] of Object.entries(PATIENT_REQUEST_PHRASES)) {
-    if (Object.values(labels).some(label => label === normalized)) {
+    if (Object.values(labels).some((label) => label === normalized)) {
       return key;
     }
   }

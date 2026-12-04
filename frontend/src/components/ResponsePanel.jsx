@@ -1,6 +1,5 @@
-
 import { useEffect, useState } from "react";
-import { Send, MessageSquare, Languages } from "lucide-react";
+import { AlertTriangle, Languages, MessageSquare, Send } from "lucide-react";
 import {
   SUPPORTED_LANGUAGES,
   getLanguageDisplayName
@@ -24,11 +23,14 @@ function formatDateTime(isoString) {
 function ResponsePanel({
   selectedRequest,
   responses = [],
+  history = [],
   sending = false,
+  updatingStatus = false,
   sendError = "",
   staffLanguage = "en",
   t,
-  onSendResponse
+  onSendResponse,
+  onUpdateStatus
 }) {
   const [response, setResponse] = useState("");
   const [language, setLanguage] = useState("en");
@@ -68,11 +70,13 @@ function ResponsePanel({
   }
 
   const statusLabels = {
-    pending: t.statusPending,
-    awaiting_confirmation: t.statusAwaiting,
+    submitted: t.statusSubmitted,
+    received: t.statusReceived,
+    in_progress: t.statusInProgress,
+    staff_responded: t.statusStaffResponded,
     completed: t.statusCompleted,
-    repeat_requested: t.statusRepeat,
-    help_requested: t.statusHelp
+    repeat_requested: t.statusRepeatRequested,
+    further_assistance: t.statusFurtherAssistance
   };
 
   const confirmationLabels = {
@@ -91,16 +95,25 @@ function ResponsePanel({
       ? selectedRequest.accessibilityMode
       : [];
 
-  const hasHearingMode = accessibilityModes.includes("Hearing");
+  const hasHearingMode =
+    accessibilityModes.includes("Hearing") ||
+    accessibilityModes.includes("Visual Mode");
   const hasSpeechMode = accessibilityModes.some((mode) =>
     mode.startsWith("Speech")
   );
-  const hasVoiceControls = accessibilityModes.includes("Voice Controls");
+  const hasVoiceControls =
+    accessibilityModes.includes("Voice Controls") ||
+    accessibilityModes.includes("Voice-First");
+  const hasMotorMode = accessibilityModes.includes("Motor Support");
 
   const translatedMeaning = getTranslatedPatientRequest(
     selectedRequest.message,
     staffLanguage
   );
+
+  const isUrgent =
+    selectedRequest.priority === "urgent" &&
+    selectedRequest.status !== "completed";
 
   return (
     <section className="panel response-panel">
@@ -109,9 +122,16 @@ function ResponsePanel({
           <h2>{t.panelTitle}</h2>
           <p>{t.panelSubtitle}</p>
         </div>
+
+        {isUrgent && (
+          <span className="urgent-pill">
+            <AlertTriangle size={14} aria-hidden="true" />
+            {t.urgentBadge}
+          </span>
+        )}
       </div>
 
-      <div className="patient-message">
+      <div className={`patient-message ${isUrgent ? "urgent-box" : ""}`}>
         <strong>
           {t.sessionLabel}: {selectedRequest.sessionId}
         </strong>
@@ -176,17 +196,48 @@ function ResponsePanel({
           )}
         </div>
 
-        {(hasHearingMode || hasSpeechMode || hasVoiceControls) && (
+        {(hasHearingMode || hasSpeechMode || hasVoiceControls || hasMotorMode) && (
           <p className="a11y-staff-hint">
             {[
               hasHearingMode ? t.hintHearing : "",
               hasSpeechMode ? t.hintSpeech : "",
-              hasVoiceControls ? t.hintVoice : ""
+              hasVoiceControls ? t.hintVoice : "",
+              hasMotorMode ? t.hintMotor : ""
             ]
               .filter(Boolean)
               .join(" ")}
           </p>
         )}
+      </div>
+
+      <div className="status-action-bar">
+        <span className="status-actions-title">{t.statusActionsLabel}</span>
+        <div className="status-actions-buttons">
+          <button
+            type="button"
+            className="status-action-btn"
+            onClick={() => onUpdateStatus?.(selectedRequest, "in_progress")}
+            disabled={updatingStatus || selectedRequest.status === "in_progress"}
+          >
+            {updatingStatus ? t.updatingStatus : t.markInProgress}
+          </button>
+          <button
+            type="button"
+            className="status-action-btn success"
+            onClick={() => onUpdateStatus?.(selectedRequest, "completed")}
+            disabled={updatingStatus || selectedRequest.status === "completed"}
+          >
+            {t.markCompleted}
+          </button>
+          <button
+            type="button"
+            className="status-action-btn warn"
+            onClick={() => onUpdateStatus?.(selectedRequest, "further_assistance")}
+            disabled={updatingStatus || selectedRequest.status === "further_assistance"}
+          >
+            {t.askMoreInfo}
+          </button>
+        </div>
       </div>
 
       {messageResponses.length > 0 && (
@@ -201,6 +252,20 @@ function ResponsePanel({
                 {getLanguageDisplayName(item.language, staffLanguage)} ·{" "}
                 {formatDateTime(item.createdAt)}
               </small>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {history.length > 0 && (
+        <div className="response-history">
+          <h3>{t.timelineTitle}</h3>
+          {history.map((item) => (
+            <div key={item.id} className="response-history-item">
+              <p>
+                {statusLabels[item.status] || item.status}
+              </p>
+              <small>{formatDateTime(item.createdAt)}</small>
             </div>
           ))}
         </div>
@@ -263,7 +328,7 @@ function ResponsePanel({
           setResponse(e.target.value);
           if (validationError) setValidationError("");
         }}
-        rows="5"
+        rows="4"
         disabled={sending}
       />
 

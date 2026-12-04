@@ -8,6 +8,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
   background: #fff;
   box-shadow: 0 2px 15px rgba(20, 50, 90, 0.06);
 }
@@ -107,8 +109,8 @@
 
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
   margin-bottom: 22px;
 }
 
@@ -150,6 +152,11 @@
 .stat-icon.red {
   color: #d64e69;
   background: #ffe4e8;
+}
+
+.stat-icon.teal {
+  color: #0f766e;
+  background: #e3f5f1;
 }
 
 .stat-card p {
@@ -578,6 +585,12 @@
   font-size: 13px;
 }
 
+@media (max-width: 1080px) {
+  .stats-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 900px) {
   .stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -633,7 +646,217 @@
   }
 
   .patient-meta-grid,
-  .quick-replies-grid {
+  .quick-replies-grid,
+  .filter-select-row {
     grid-template-columns: 1fr;
   }
+}
+
+.header-nav-button,
+.logout-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 8px 13px;
+  border-radius: 10px;
+  border: 1px solid #d1e0f0;
+  background: #ffffff;
+  color: #1f4f85;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.logout-button {
+  border-color: #f3c8cd;
+  background: #fff5f6;
+  color: #b42318;
+}
+
+.login-main {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 32px 16px;
+}
+
+.login-card {
+  width: min(460px, 100%);
+  padding: 32px 28px;
+  background: #ffffff;
+  border-radius: 18px;
+  box-shadow: 0 8px 28px rgba(25, 55, 95, 0.08);
+}
+
+.login-icon {
+  width: 60px;
+  height: 60px;
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  background: #e4efff;
+  color: #2866a5;
+  margin-bottom: 16px;
+}
+
+.login-card h2 {
+  color: #1f4369;
+  font-size: 24px;
+  margin-bottom: 8px;
+}
+
+.login-subtitle {
+  color: #6b7d93;
+  font-size: 14px;
+  line-height: 1.5;
+  margin-bottom: 18px;
+}
+
+.login-form {
+  display: grid;
+  gap: 10px;
+}
+
+.login-form label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #2b4a6c;
+  margin-top: 4px;
+}
+
+.login-form input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid #cfdbe8;
+  border-radius: 10px;
+  background: #fafcff;
+  color: #1d3049;
+  font-size: 14px;
+}
+
+.request-filters {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.search-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #d7e2ef;
+  border-radius: 10px;
+  background: #f9fbfe;
+  color: #6b7d93;
+}
+
+.search-field input {
+  width: 100%;
+  min-height: 40px;
+  border: 0;
+  background: transparent;
+  color: #1d3049;
+  font-size: 13px;
+}
+
+.filter-select-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.filter-select-row select {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid #d7e2ef;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #244a70;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.request-title-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.urgent-item {
+  border-color: #ef9a9a;
+  border-left: 5px solid #c81e1e;
+  background: #fff9f9;
+}
+
+.urgent-box {
+  border: 2px solid #dc2626;
+  background: #fff5f5;
+}
+
+.urgent-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #fee2e2;
+  color: #991b1b;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.status-action-bar {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f6f9fd;
+  border: 1px solid #e1ebf6;
+}
+
+.status-actions-title {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: #304e70;
+  margin-bottom: 8px;
+}
+
+.status-actions-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.status-action-btn {
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid #b6cde6;
+  background: #ffffff;
+  color: #1f4f85;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.status-action-btn.success {
+  border-color: #9fd8be;
+  color: #166534;
+  background: #f0fdf4;
+}
+
+.status-action-btn.warn {
+  border-color: #f3c8cd;
+  color: #9f1239;
+  background: #fff1f2;
+}
+
+.status-action-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }

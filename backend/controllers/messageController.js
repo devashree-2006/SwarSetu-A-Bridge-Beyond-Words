@@ -1,219 +1,722 @@
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import { getDb } from "../db/index.js";
+import { generateSessionToken, hashSessionToken } from "../utils/auth.js";
 
-import { randomUUID } from "node:crypto";
+const ALLOWED_LANGUAGES = ["en", "hi", "kn"];
+const ALLOWED_CONFIRMATIONS = ["understood", "repeat", "help"];
+const ALLOWED_PRIORITIES = ["normal", "urgent"];
+const ALLOWED_CATEGORIES = [
+  "water",
+  "food",
+  "doctor",
+  "medicine",
+  "pain",
+  "bathroom",
+  "blanket",
+  "help",
+  "emergency",
+  "custom"
+];
+const STAFF_UPDATABLE_STATUSES = [
+  "received",
+  "in_progress",
+  "completed",
+  "further_assistance"
+];
 
-const messages = [];
-const responses = [];
-
-const ALLOWED_STATUSES = ["understood", "repeat", "help"];
-
-// Patient creates a request
-export const createMessage = (req, res) => {
-  const {
-    sessionId,
-    message,
-    language = "en",
-    accessibilityMode = []
-  } = req.body;
-
-  if (
-    typeof sessionId !== "string" ||
-    !sessionId.trim() ||
-    typeof message !== "string" ||
-    !message.trim()
-  ) {
-    return res.status(400).json({
-      success: false,
-      error: "sessionId and message are required"
-    });
+function parseAccessibilityMode(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
   }
+  return [];
+}
 
-  if (
-    typeof language !== "string" ||
-    !language.trim() ||
-    !Array.isArray(accessibilityMode) ||
-    !accessibilityMode.every(mode => typeof mode === "string")
-  ) {
-    return res.status(400).json({
-      success: false,
-      error: "Invalid language or accessibilityMode"
-    });
-  }
+function toIsoString(val) {
+  if (!val) return null;
+  if (val instanceof Date) return val.toISOString();
+  return String(val);
+}
 
-  const newMessage = {
-    id: randomUUID(),
-    sessionId: sessionId.trim(),
-    message: message.trim(),
-    language: language.trim(),
-    accessibilityMode,
-    status: "pending",
-    confirmation: null,
-    createdAt: new Date().toISOString()
+function mapRequestRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    sessionId: row.session_id,
+    message: row.message,
+    category: row.category || "custom",
+    priority: row.priority || "normal",
+    language: row.language || "en",
+    accessibilityMode: parseAccessibilityMode(row.accessibility_mode),
+    status: row.status,
+    confirmation: row.confirmation || null,
+    responseId: row.response_id || null,
+    createdAt: toIsoString(row.created_at),
+    updatedAt: toIsoString(row.updated_at),
+    confirmedAt: toIsoString(row.confirmed_at)
   };
+}
 
-  messages.push(newMessage);
-
-  res.status(201).json({
-    success: true,
-    data: newMessage
-  });
-};
-
-// Staff retrieves patient requests
-export const getMessages = (req, res) => {
-  const { sessionId, status } = req.query;
-  const trimmedSessionId =
-    typeof sessionId === "string" ? sessionId.trim() : "";
-  const trimmedStatus =
-    typeof status === "string" ? status.trim() : "";
-
-  let result = [...messages];
-
-  if (trimmedSessionId) {
-    result = result.filter(item => item.sessionId === trimmedSessionId);
-  }
-
-  if (trimmedStatus) {
-    result = result.filter(item => item.status === trimmedStatus);
-  }
-
-  res.json({
-    success: true,
-    count: result.length,
-    data: result
-  });
-};
-
-// Patient confirms staff response
-export const confirmMessage = (req, res) => {
-  const { messageId } = req.params;
-  const { status } = req.body;
-
-  if (!ALLOWED_STATUSES.includes(status)) {
-    return res.status(400).json({
-      success: false,
-      error: "Status must be understood, repeat, or help"
-    });
-  }
-
-  const message = messages.find(item => item.id === messageId);
-
-  if (!message) {
-    return res.status(404).json({
-      success: false,
-      error: "Patient request not found"
-    });
-  }
-
-  if (!message.responseId) {
-    return res.status(409).json({
-      success: false,
-      error: "No staff response has been sent yet"
-    });
-  }
-
-  message.confirmation = status;
-  message.status =
-    status === "understood"
-      ? "completed"
-      : status === "repeat"
-        ? "repeat_requested"
-        : "help_requested";
-
-  message.confirmedAt = new Date().toISOString();
-
-  res.json({
-    success: true,
-    data: message
-  });
-};
-
-// Staff sends response
-export const createResponse = (req, res) => {
-  const {
-    sessionId,
-    messageId,
-    message,
-    language = "en"
-  } = req.body;
-
-  if (
-    typeof sessionId !== "string" ||
-    !sessionId.trim() ||
-    typeof message !== "string" ||
-    !message.trim() ||
-    typeof language !== "string" ||
-    !language.trim()
-  ) {
-    return res.status(400).json({
-      success: false,
-      error: "sessionId, message and language are required"
-    });
-  }
-
-  const trimmedSessionId = sessionId.trim();
-  const trimmedMessageId =
-    typeof messageId === "string" ? messageId.trim() : "";
-
-  const patientMessage = trimmedMessageId
-    ? messages.find(item => item.id === trimmedMessageId)
-    : messages.find(
-        item =>
-          item.sessionId === trimmedSessionId &&
-          item.status !== "completed"
-      );
-
-  if (
-    !patientMessage ||
-    patientMessage.sessionId !== trimmedSessionId
-  ) {
-    return res.status(404).json({
-      success: false,
-      error: "Matching patient request not found"
-    });
-  }
-
-  const newResponse = {
-    id: randomUUID(),
-    messageId: patientMessage.id,
-    sessionId: trimmedSessionId,
-    message: message.trim(),
-    language: language.trim(),
-    createdAt: new Date().toISOString()
+function mapResponseRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    messageId: row.message_id,
+    sessionId: row.session_id,
+    staffId: row.staff_id || null,
+    message: row.message,
+    language: row.language || "en",
+    createdAt: toIsoString(row.created_at)
   };
+}
 
-  responses.push(newResponse);
+function mapHistoryRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    messageId: row.message_id,
+    status: row.status,
+    actorType: row.actor_type,
+    actorId: row.actor_id || null,
+    note: row.note || null,
+    createdAt: toIsoString(row.created_at)
+  };
+}
 
-  patientMessage.responseId = newResponse.id;
-  patientMessage.status = "awaiting_confirmation";
-  patientMessage.confirmation = null;
-  delete patientMessage.confirmedAt;
-
-  res.status(201).json({
-    success: true,
-    data: newResponse
-  });
-};
-
-// Patient retrieves staff responses
-export const getResponses = (req, res) => {
-  const { sessionId } = req.query;
-  const trimmedSessionId =
-    typeof sessionId === "string" ? sessionId.trim() : "";
-
-  if (!trimmedSessionId) {
-    return res.status(400).json({
-      success: false,
-      error: "sessionId is required"
-    });
+function verifyTokenAgainstHash(providedToken, storedHash) {
+  if (typeof providedToken !== "string" || !providedToken.trim() || !storedHash) {
+    return false;
   }
+  const actualHash = Buffer.from(hashSessionToken(providedToken.trim()), "hex");
+  const expectedHash = Buffer.from(storedHash, "hex");
+  if (actualHash.length !== expectedHash.length) {
+    return false;
+  }
+  return timingSafeEqual(actualHash, expectedHash);
+}
 
-  const result = responses.filter(
-    item => item.sessionId === trimmedSessionId
+async function recordStatusHistory(db, { messageId, status, actorType, actorId = null, note = null }) {
+  await db.execute(
+    `INSERT INTO request_status_history (id, message_id, status, actor_type, actor_id, note, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [randomUUID(), messageId, status, actorType, actorId, note, new Date().toISOString()]
   );
+}
 
-  res.json({
-    success: true,
-    count: result.length,
-    data: result
-  });
+// Patient creates a request (public endpoint, binds to per-session secret token)
+export const createMessage = async (req, res, next) => {
+  try {
+    const {
+      sessionId,
+      message,
+      language = "en",
+      accessibilityMode = [],
+      category = "custom",
+      priority,
+      clientRequestKey
+    } = req.body || {};
+
+    if (
+      typeof sessionId !== "string" ||
+      !sessionId.trim() ||
+      sessionId.trim().length > 100 ||
+      typeof message !== "string" ||
+      !message.trim() ||
+      message.trim().length > 1000
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: "Valid sessionId and message (1–1000 characters) are required"
+      });
+    }
+
+    const trimmedSessionId = sessionId.trim();
+    const trimmedMessage = message.trim();
+
+    if (
+      typeof language !== "string" ||
+      !ALLOWED_LANGUAGES.includes(language.trim())
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: "Language must be one of: en, hi, kn"
+      });
+    }
+
+    if (
+      !Array.isArray(accessibilityMode) ||
+      accessibilityMode.length > 15 ||
+      !accessibilityMode.every(
+        (mode) => typeof mode === "string" && mode.trim().length > 0 && mode.length <= 60
+      )
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: "Invalid accessibilityMode"
+      });
+    }
+
+    const trimmedLang = language.trim();
+    const normalizedCategory =
+      typeof category === "string" && ALLOWED_CATEGORIES.includes(category.trim())
+        ? category.trim()
+        : "custom";
+
+    const normalizedPriority =
+      normalizedCategory === "emergency" ||
+      (typeof priority === "string" && ALLOWED_PRIORITIES.includes(priority.trim()) && priority.trim() === "urgent")
+        ? "urgent"
+        : "normal";
+
+    const normalizedClientKey =
+      typeof clientRequestKey === "string" && clientRequestKey.trim()
+        ? clientRequestKey.trim().slice(0, 100)
+        : null;
+
+    const db = getDb();
+    const now = new Date().toISOString();
+    const providedSessionToken = req.headers["x-session-token"];
+
+    const existingSession = await db.queryOne(
+      "SELECT session_id, session_token_hash FROM patient_sessions WHERE session_id = $1",
+      [trimmedSessionId]
+    );
+
+    let issuedSessionToken = null;
+
+    if (existingSession) {
+      if (!verifyTokenAgainstHash(providedSessionToken, existingSession.session_token_hash)) {
+        return res.status(403).json({
+          success: false,
+          error: "Invalid session token for existing patient session"
+        });
+      }
+      await db.execute(
+        "UPDATE patient_sessions SET last_seen_at = $1, preferred_language = $2 WHERE session_id = $3",
+        [now, trimmedLang, trimmedSessionId]
+      );
+    } else {
+      issuedSessionToken = generateSessionToken();
+      await db.execute(
+        `INSERT INTO patient_sessions (session_id, session_token_hash, preferred_language, created_at, last_seen_at)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [trimmedSessionId, hashSessionToken(issuedSessionToken), trimmedLang, now, now]
+      );
+    }
+
+    // Idempotency guard against accidental duplicate clicks
+    if (normalizedClientKey) {
+      const duplicate = await db.queryOne(
+        "SELECT * FROM patient_requests WHERE session_id = $1 AND client_request_key = $2",
+        [trimmedSessionId, normalizedClientKey]
+      );
+      if (duplicate) {
+        const mapped = mapRequestRow(duplicate);
+        return res.status(200).json({
+          success: true,
+          duplicate: true,
+          ...(issuedSessionToken ? { sessionToken: issuedSessionToken } : {}),
+          data: {
+            ...mapped,
+            ...(issuedSessionToken ? { sessionToken: issuedSessionToken } : {})
+          }
+        });
+      }
+    }
+
+    const requestId = randomUUID();
+    const cleanedModes = accessibilityMode.map((m) => m.trim());
+
+    await db.execute(
+      `INSERT INTO patient_requests
+        (id, session_id, message, category, priority, language, accessibility_mode, status, confirmation, response_id, client_request_key, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      [
+        requestId,
+        trimmedSessionId,
+        trimmedMessage,
+        normalizedCategory,
+        normalizedPriority,
+        trimmedLang,
+        JSON.stringify(cleanedModes),
+        "submitted",
+        null,
+        null,
+        normalizedClientKey,
+        now,
+        now
+      ]
+    );
+
+    await recordStatusHistory(db, {
+      messageId: requestId,
+      status: "submitted",
+      actorType: "patient",
+      actorId: trimmedSessionId
+    });
+
+    const createdRow = await db.queryOne(
+      "SELECT * FROM patient_requests WHERE id = $1",
+      [requestId]
+    );
+    const created = mapRequestRow(createdRow);
+
+    return res.status(201).json({
+      success: true,
+      ...(issuedSessionToken ? { sessionToken: issuedSessionToken } : {}),
+      data: {
+        ...created,
+        ...(issuedSessionToken ? { sessionToken: issuedSessionToken } : {})
+      }
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+// Patient tracks requests in their own session (protected by X-Session-Token or staff auth)
+export const getSessionMessages = async (req, res, next) => {
+  try {
+    const trimmedSessionId =
+      typeof req.params.sessionId === "string" ? req.params.sessionId.trim() : "";
+
+    if (!trimmedSessionId) {
+      return res.status(400).json({
+        success: false,
+        error: "sessionId is required"
+      });
+    }
+
+    const db = getDb();
+
+    if (!req.staff) {
+      const sessionRow = await db.queryOne(
+        "SELECT session_token_hash FROM patient_sessions WHERE session_id = $1",
+        [trimmedSessionId]
+      );
+      const token = req.headers["x-session-token"];
+      if (!sessionRow || !verifyTokenAgainstHash(token, sessionRow.session_token_hash)) {
+        return res.status(401).json({
+          success: false,
+          error: "Valid patient session token is required"
+        });
+      }
+    }
+
+    const rows = await db.query(
+      "SELECT * FROM patient_requests WHERE session_id = $1 ORDER BY created_at DESC",
+      [trimmedSessionId]
+    );
+
+    const data = rows.map(mapRequestRow);
+    return res.json({
+      success: true,
+      count: data.length,
+      data
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+// Staff retrieves all patient requests with filtering, search, and sorting (protected)
+export const getMessages = async (req, res, next) => {
+  try {
+    const { sessionId, status, priority, search, sort = "newest" } = req.query;
+    const db = getDb();
+
+    const conditions = [];
+    const params = [];
+
+    if (typeof sessionId === "string" && sessionId.trim()) {
+      params.push(sessionId.trim());
+      conditions.push(`session_id = $${params.length}`);
+    }
+
+    if (typeof status === "string" && status.trim() && status.trim() !== "all") {
+      params.push(status.trim());
+      conditions.push(`status = $${params.length}`);
+    }
+
+    if (typeof priority === "string" && priority.trim() && priority.trim() !== "all") {
+      params.push(priority.trim());
+      conditions.push(`priority = $${params.length}`);
+    }
+
+    const whereClause =
+      conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+    let orderBy = "ORDER BY created_at DESC";
+    if (sort === "oldest") {
+      orderBy = "ORDER BY created_at ASC";
+    } else if (sort === "urgent_first") {
+      orderBy =
+        "ORDER BY CASE WHEN priority = 'urgent' AND status != 'completed' THEN 0 ELSE 1 END ASC, created_at DESC";
+    }
+
+    const rows = await db.query(
+      `SELECT * FROM patient_requests ${whereClause} ${orderBy}`,
+      params
+    );
+
+    let data = rows.map(mapRequestRow);
+
+    if (typeof search === "string" && search.trim()) {
+      const needle = search.trim().toLowerCase();
+      data = data.filter(
+        (item) =>
+          item.message.toLowerCase().includes(needle) ||
+          item.sessionId.toLowerCase().includes(needle) ||
+          item.category.toLowerCase().includes(needle)
+      );
+    }
+
+    return res.json({
+      success: true,
+      count: data.length,
+      data
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+// Staff retrieves single request details including responses and status history (protected)
+export const getMessageById = async (req, res, next) => {
+  try {
+    const messageId =
+      typeof req.params.messageId === "string" ? req.params.messageId.trim() : "";
+
+    if (!messageId) {
+      return res.status(400).json({
+        success: false,
+        error: "messageId is required"
+      });
+    }
+
+    const db = getDb();
+    const row = await db.queryOne(
+      "SELECT * FROM patient_requests WHERE id = $1",
+      [messageId]
+    );
+
+    if (!row) {
+      return res.status(404).json({
+        success: false,
+        error: "Patient request not found"
+      });
+    }
+
+    const responseRows = await db.query(
+      "SELECT * FROM staff_responses WHERE message_id = $1 ORDER BY created_at ASC",
+      [messageId]
+    );
+    const historyRows = await db.query(
+      "SELECT * FROM request_status_history WHERE message_id = $1 ORDER BY created_at ASC",
+      [messageId]
+    );
+
+    return res.json({
+      success: true,
+      data: {
+        ...mapRequestRow(row),
+        responses: responseRows.map(mapResponseRow),
+        history: historyRows.map(mapHistoryRow)
+      }
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+// Staff updates request lifecycle status (protected)
+export const updateMessageStatus = async (req, res, next) => {
+  try {
+    const messageId =
+      typeof req.params.messageId === "string" ? req.params.messageId.trim() : "";
+    const status =
+      typeof req.body?.status === "string" ? req.body.status.trim() : "";
+    const note =
+      typeof req.body?.note === "string" ? req.body.note.trim().slice(0, 300) : null;
+
+    if (!STAFF_UPDATABLE_STATUSES.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        error: `Status must be one of: ${STAFF_UPDATABLE_STATUSES.join(", ")}`
+      });
+    }
+
+    const db = getDb();
+    const existing = await db.queryOne(
+      "SELECT * FROM patient_requests WHERE id = $1",
+      [messageId]
+    );
+
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        error: "Patient request not found"
+      });
+    }
+
+    const now = new Date().toISOString();
+    await db.execute(
+      "UPDATE patient_requests SET status = $1, updated_at = $2 WHERE id = $3",
+      [status, now, messageId]
+    );
+
+    await recordStatusHistory(db, {
+      messageId,
+      status,
+      actorType: "staff",
+      actorId: req.staff?.id || null,
+      note
+    });
+
+    const updated = await db.queryOne(
+      "SELECT * FROM patient_requests WHERE id = $1",
+      [messageId]
+    );
+
+    return res.json({
+      success: true,
+      data: mapRequestRow(updated)
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+// Patient confirms staff response (requires matching patient X-Session-Token)
+export const confirmMessage = async (req, res, next) => {
+  try {
+    const messageId =
+      typeof req.params.messageId === "string" ? req.params.messageId.trim() : "";
+    const { status } = req.body || {};
+
+    if (!ALLOWED_CONFIRMATIONS.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        error: "Status must be understood, repeat, or help"
+      });
+    }
+
+    const db = getDb();
+    const messageRow = await db.queryOne(
+      "SELECT * FROM patient_requests WHERE id = $1",
+      [messageId]
+    );
+
+    if (!messageRow) {
+      return res.status(404).json({
+        success: false,
+        error: "Patient request not found"
+      });
+    }
+
+    const sessionRow = await db.queryOne(
+      "SELECT session_token_hash FROM patient_sessions WHERE session_id = $1",
+      [messageRow.session_id]
+    );
+
+    const token = req.headers["x-session-token"];
+    if (!sessionRow || !verifyTokenAgainstHash(token, sessionRow.session_token_hash)) {
+      return res.status(401).json({
+        success: false,
+        error: "Valid patient session token is required"
+      });
+    }
+
+    if (!messageRow.response_id) {
+      return res.status(409).json({
+        success: false,
+        error: "No staff response has been sent yet"
+      });
+    }
+
+    if (messageRow.status === "completed") {
+      return res.status(409).json({
+        success: false,
+        error: "This request has already been marked as completed"
+      });
+    }
+
+    const nextStatus =
+      status === "understood"
+        ? "completed"
+        : status === "repeat"
+          ? "repeat_requested"
+          : "further_assistance";
+
+    const now = new Date().toISOString();
+
+    await db.execute(
+      `UPDATE patient_requests
+       SET confirmation = $1, status = $2, confirmed_at = $3, updated_at = $4
+       WHERE id = $5`,
+      [status, nextStatus, now, now, messageId]
+    );
+
+    await recordStatusHistory(db, {
+      messageId,
+      status: nextStatus,
+      actorType: "patient",
+      actorId: messageRow.session_id,
+      note: `Patient confirmation: ${status}`
+    });
+
+    const updated = await db.queryOne(
+      "SELECT * FROM patient_requests WHERE id = $1",
+      [messageId]
+    );
+
+    return res.json({
+      success: true,
+      data: mapRequestRow(updated)
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+// Staff sends response (protected)
+export const createResponse = async (req, res, next) => {
+  try {
+    const {
+      sessionId,
+      messageId,
+      message,
+      language = "en"
+    } = req.body || {};
+
+    if (
+      typeof sessionId !== "string" ||
+      !sessionId.trim() ||
+      typeof message !== "string" ||
+      !message.trim() ||
+      message.trim().length > 1000 ||
+      typeof language !== "string" ||
+      !ALLOWED_LANGUAGES.includes(language.trim())
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: "Valid sessionId, message (1–1000 chars), and language (en, hi, kn) are required"
+      });
+    }
+
+    const trimmedSessionId = sessionId.trim();
+    const trimmedMessageId =
+      typeof messageId === "string" ? messageId.trim() : "";
+    const trimmedMessage = message.trim();
+    const trimmedLanguage = language.trim();
+
+    const db = getDb();
+
+    const patientRow = trimmedMessageId
+      ? await db.queryOne("SELECT * FROM patient_requests WHERE id = $1", [trimmedMessageId])
+      : await db.queryOne(
+          "SELECT * FROM patient_requests WHERE session_id = $1 AND status != 'completed' ORDER BY created_at DESC LIMIT 1",
+          [trimmedSessionId]
+        );
+
+    if (!patientRow || patientRow.session_id !== trimmedSessionId) {
+      return res.status(404).json({
+        success: false,
+        error: "Matching patient request not found"
+      });
+    }
+
+    const responseId = randomUUID();
+    const now = new Date().toISOString();
+
+    await db.execute(
+      `INSERT INTO staff_responses (id, message_id, session_id, staff_id, message, language, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        responseId,
+        patientRow.id,
+        trimmedSessionId,
+        req.staff?.id || null,
+        trimmedMessage,
+        trimmedLanguage,
+        now
+      ]
+    );
+
+    await db.execute(
+      `UPDATE patient_requests
+       SET response_id = $1, status = 'staff_responded', confirmation = NULL, confirmed_at = NULL, updated_at = $2
+       WHERE id = $3`,
+      [responseId, now, patientRow.id]
+    );
+
+    await recordStatusHistory(db, {
+      messageId: patientRow.id,
+      status: "staff_responded",
+      actorType: "staff",
+      actorId: req.staff?.id || null
+    });
+
+    const createdRow = await db.queryOne(
+      "SELECT * FROM staff_responses WHERE id = $1",
+      [responseId]
+    );
+
+    return res.status(201).json({
+      success: true,
+      data: mapResponseRow(createdRow)
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+// Retrieve staff responses for a session (requires valid patient X-Session-Token OR staff auth)
+export const getResponses = async (req, res, next) => {
+  try {
+    const trimmedSessionId =
+      typeof req.query.sessionId === "string" ? req.query.sessionId.trim() : "";
+
+    if (!trimmedSessionId) {
+      return res.status(400).json({
+        success: false,
+        error: "sessionId is required"
+      });
+    }
+
+    const db = getDb();
+
+    if (!req.staff) {
+      const sessionRow = await db.queryOne(
+        "SELECT session_token_hash FROM patient_sessions WHERE session_id = $1",
+        [trimmedSessionId]
+      );
+      const token = req.headers["x-session-token"];
+      if (!sessionRow || !verifyTokenAgainstHash(token, sessionRow.session_token_hash)) {
+        return res.status(401).json({
+          success: false,
+          error: "Valid patient session token or staff authentication is required"
+        });
+      }
+    }
+
+    const rows = await db.query(
+      "SELECT * FROM staff_responses WHERE session_id = $1 ORDER BY created_at ASC",
+      [trimmedSessionId]
+    );
+
+    const result = rows.map(mapResponseRow);
+    return res.json({
+      success: true,
+      count: result.length,
+      data: result
+    });
+  } catch (err) {
+    return next(err);
+  }
 };
