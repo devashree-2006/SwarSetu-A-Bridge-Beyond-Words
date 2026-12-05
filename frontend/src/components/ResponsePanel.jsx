@@ -22,6 +22,8 @@ function formatDateTime(isoString) {
 
 function ResponsePanel({
   selectedRequest,
+  parentRequest = null,
+  followUpRequests = [],
   responses = [],
   history = [],
   sending = false,
@@ -31,7 +33,8 @@ function ResponsePanel({
   staffLanguage = "en",
   t,
   onSendResponse,
-  onUpdateStatus
+  onUpdateStatus,
+  onSelectRequest
 }) {
   const [response, setResponse] = useState("");
   const [language, setLanguage] = useState("en");
@@ -54,7 +57,15 @@ function ResponsePanel({
     }
 
     setValidationError("");
-    const ok = await onSendResponse(selectedRequest, response.trim(), language);
+    const flaggedResp = responses.find(
+      (item) => item.needsClarification && !item.clarificationResolved
+    );
+    const ok = await onSendResponse(
+      selectedRequest,
+      response.trim(),
+      language,
+      flaggedResp?.id
+    );
     if (ok) {
       setResponse("");
     }
@@ -77,18 +88,27 @@ function ResponsePanel({
     staff_responded: t.statusStaffResponded,
     completed: t.statusCompleted,
     repeat_requested: t.statusRepeatRequested,
+    clarification_needed: t.statusClarificationNeeded,
     further_assistance: t.statusFurtherAssistance
   };
 
   const confirmationLabels = {
     understood: t.confirmUnderstood,
     repeat: t.confirmRepeat,
+    clarification: t.confirmClarification,
     help: t.confirmHelp
   };
 
   const messageResponses = responses.filter(
     (item) => item.messageId === selectedRequest.id
   );
+  const unresolvedClarificationResp = messageResponses.find(
+    (item) => item.needsClarification && !item.clarificationResolved
+  );
+  const hasClarificationPending =
+    Boolean(selectedRequest.needsClarification) ||
+    selectedRequest.status === "clarification_needed" ||
+    Boolean(unresolvedClarificationResp);
 
   const accessibilityModes =
     Array.isArray(selectedRequest.accessibilityMode) &&
@@ -249,14 +269,95 @@ function ResponsePanel({
         </div>
       </div>
 
+      {hasClarificationPending && (
+        <div className="clarification-alert-box" role="status">
+          <strong>
+            <AlertTriangle size={16} aria-hidden="true" />{" "}
+            {t.clarificationAlertTitle}
+          </strong>
+          {(selectedRequest.clarificationNote ||
+            unresolvedClarificationResp?.clarificationNote) && (
+            <p>
+              {selectedRequest.clarificationNote ||
+                unresolvedClarificationResp?.clarificationNote}
+            </p>
+          )}
+        </div>
+      )}
+
+      {parentRequest && (
+        <div className="linked-context-box">
+          <div className="linked-context-header">
+            <strong>{t.originalRequestLabel}</strong>
+            {onSelectRequest && (
+              <button
+                type="button"
+                className="status-action-btn"
+                onClick={() => onSelectRequest(parentRequest)}
+              >
+                {parentRequest.message}
+              </button>
+            )}
+          </div>
+          <p>{parentRequest.message}</p>
+          {Array.isArray(parentRequest.responses) &&
+            parentRequest.responses.length > 0 && (
+              <small>
+                {parentRequest.responses[parentRequest.responses.length - 1].message}
+              </small>
+            )}
+        </div>
+      )}
+
+      {followUpRequests.length > 0 && (
+        <div className="linked-context-box">
+          <strong>{t.linkedFollowUpsTitle} ({followUpRequests.length})</strong>
+          <div className="linked-followup-list">
+            {followUpRequests.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="status-action-btn"
+                onClick={() => onSelectRequest?.(item)}
+              >
+                <span>{item.message}</span>
+                <small>{statusLabels[item.status] || item.status}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {messageResponses.length > 0 && (
         <div className="response-history">
           <h3>
             {t.sentResponsesTitle} ({messageResponses.length})
           </h3>
           {messageResponses.map((item) => (
-            <div key={item.id} className="response-history-item">
-              <p>{item.message}</p>
+            <div
+              key={item.id}
+              className={`response-history-item ${
+                item.needsClarification && !item.clarificationResolved
+                  ? "needs-clarification"
+                  : ""
+              }`}
+            >
+              <div className="response-history-row">
+                <p>{item.message}</p>
+                {item.needsClarification && !item.clarificationResolved && (
+                  <span className="clarification-pill">
+                    {t.clarificationBadge}
+                  </span>
+                )}
+                {item.needsClarification && item.clarificationResolved && (
+                  <span className="responded-pill">
+                    {t.clarificationResolvedBadge}
+                  </span>
+                )}
+              </div>
+              {item.clarificationNote && (
+                <p className="clarification-note-text">{item.clarificationNote}</p>
+              )}
               <small>
                 {getLanguageDisplayName(item.language, staffLanguage)} ·{" "}
                 {formatDateTime(item.createdAt)}
@@ -362,7 +463,11 @@ function ResponsePanel({
         disabled={sending}
       >
         <Send size={17} aria-hidden="true" />
-        {sending ? t.sendingButton : t.sendButton}
+        {sending
+          ? t.sendingButton
+          : hasClarificationPending
+            ? t.sendClarificationButton
+            : t.sendButton}
       </button>
     </section>
   );

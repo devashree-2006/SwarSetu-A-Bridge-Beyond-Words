@@ -33,6 +33,8 @@ export function AccessibilityPanel({
     setHearingMode,
     motorMode,
     setMotorMode,
+    caregiverMode,
+    setCaregiverMode,
     replayOnboarding,
     speechSupported,
     speechRecognitionSupported,
@@ -207,6 +209,17 @@ export function AccessibilityPanel({
           }}
         />
         <span>{t("motorMode")}</span>
+      </label>
+
+      <label className="a11y-toggle">
+        <input
+          id={`${id}-caregiver-mode`}
+          name="caregiverMode"
+          type="checkbox"
+          checked={caregiverMode}
+          onChange={e => setCaregiverMode(e.target.checked)}
+        />
+        <span>{t("caregiverMode")}</span>
       </label>
 
       {(!speechSupported || !voiceAvailableForLanguage) && (

@@ -47,6 +47,7 @@ function RequestList({
     staff_responded: { label: t.statusStaffResponded, className: "awaiting" },
     completed: { label: t.statusCompleted, className: "responded" },
     repeat_requested: { label: t.statusRepeatRequested, className: "repeat" },
+    clarification_needed: { label: t.statusClarificationNeeded, className: "clarification" },
     further_assistance: { label: t.statusFurtherAssistance, className: "help-required" }
   };
 
@@ -107,6 +108,7 @@ function RequestList({
             <option value="received">{t.statusReceived}</option>
             <option value="in_progress">{t.statusInProgress}</option>
             <option value="staff_responded">{t.statusStaffResponded}</option>
+            <option value="clarification_needed">{t.statusClarificationNeeded}</option>
             <option value="repeat_requested">{t.statusRepeatRequested}</option>
             <option value="further_assistance">{t.statusFurtherAssistance}</option>
             <option value="completed">{t.statusCompleted}</option>
@@ -167,6 +169,9 @@ function RequestList({
               : request.message;
           const isUrgent =
             request.priority === "urgent" && request.status !== "completed";
+          const needsClarification =
+            Boolean(request.needsClarification) ||
+            request.status === "clarification_needed";
 
           return (
             <button
@@ -174,7 +179,9 @@ function RequestList({
               key={request.id}
               className={`request-item ${
                 selectedRequest?.id === request.id ? "selected" : ""
-              } ${isUrgent ? "urgent-item" : ""}`}
+              } ${isUrgent ? "urgent-item" : ""} ${
+                needsClarification ? "clarification-item" : ""
+              }`}
               aria-current={selectedRequest?.id === request.id ? "true" : undefined}
               onClick={() => onSelect(request)}
             >
@@ -190,6 +197,17 @@ function RequestList({
                       <span className="urgent-pill">
                         <AlertTriangle size={12} aria-hidden="true" />
                         {t.urgentBadge}
+                      </span>
+                    )}
+                    {needsClarification && (
+                      <span className="clarification-pill">
+                        <AlertTriangle size={12} aria-hidden="true" />
+                        {t.clarificationBadge}
+                      </span>
+                    )}
+                    {request.parentRequestId && (
+                      <span className="followup-pill">
+                        {t.followUpBadge}
                       </span>
                     )}
                     {request.status === "submitted" && (
@@ -212,6 +230,11 @@ function RequestList({
                 </div>
 
                 <p>{displayMessage}</p>
+                {request.parentMessage && (
+                  <small className="request-parent-note">
+                    {t.originalRequestLabel}: {request.parentMessage}
+                  </small>
+                )}
 
                 <div className="request-meta">
                   <span>{languageLabel}</span>

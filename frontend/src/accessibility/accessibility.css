@@ -181,6 +181,19 @@ html[data-a11y-contrast="high"] body :is(
   .unread-pill,
   .responded-pill,
   .urgent-pill,
+  .clarification-pill,
+  .followup-pill,
+  .language-choice-card,
+  .language-voice-box,
+  .caption-banner,
+  .caregiver-assist-box,
+  .home-primary-card,
+  .home-primary-icon,
+  .home-secondary-section,
+  .clarification-alert-box,
+  .clarification-compose-box,
+  .clarification-sent-banner,
+  .linked-context-box,
   .skip-link:focus
 ) {
   background: #ffffff !important;

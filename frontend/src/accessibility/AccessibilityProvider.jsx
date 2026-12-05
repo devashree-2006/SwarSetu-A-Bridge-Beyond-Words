@@ -26,6 +26,7 @@ export const LANGUAGES = SUPPORTED_LANGUAGES.map(item => ({
 
 export const DEFAULT_PREFERENCES = {
   language: "en",
+  languageSelected: false,
   fontScale: 1,
   highContrast: false,
   reduceMotion: false,
@@ -34,6 +35,7 @@ export const DEFAULT_PREFERENCES = {
   voiceControls: false,
   hearingMode: false,
   motorMode: false,
+  caregiverMode: false,
   micConsentGiven: false,
   onboardingCompleted: false
 };
@@ -48,10 +50,16 @@ export function sanitizePreferences(raw) {
     ? Math.min(1.5, Math.max(1, Number(parsedScale.toFixed(1))))
     : DEFAULT_PREFERENCES.fontScale;
 
+  const onboardingDone = Boolean(raw.onboardingCompleted);
+
   return {
     language: ["en", "hi", "kn"].includes(raw.language)
       ? raw.language
       : DEFAULT_PREFERENCES.language,
+    languageSelected:
+      typeof raw.languageSelected === "boolean"
+        ? raw.languageSelected
+        : onboardingDone,
     fontScale: clampedScale,
     highContrast: Boolean(raw.highContrast),
     reduceMotion: Boolean(raw.reduceMotion),
@@ -60,8 +68,9 @@ export function sanitizePreferences(raw) {
     voiceControls: Boolean(raw.voiceControls),
     hearingMode: Boolean(raw.hearingMode),
     motorMode: Boolean(raw.motorMode),
+    caregiverMode: Boolean(raw.caregiverMode),
     micConsentGiven: Boolean(raw.micConsentGiven),
-    onboardingCompleted: Boolean(raw.onboardingCompleted)
+    onboardingCompleted: onboardingDone
   };
 }
 
@@ -136,6 +145,7 @@ function loadPreferences() {
 export function AccessibilityProvider({ children }) {
   const [preferences, setPreferences] = useState(loadPreferences);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [lastSpokenCaption, setLastSpokenCaption] = useState("");
   const [speechError, setSpeechError] = useState("");
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [micPermissionState, setMicPermissionState] = useState("unknown");
@@ -154,6 +164,7 @@ export function AccessibilityProvider({ children }) {
 
   const {
     language,
+    languageSelected,
     fontScale,
     highContrast,
     reduceMotion,
@@ -162,6 +173,7 @@ export function AccessibilityProvider({ children }) {
     voiceControls,
     hearingMode,
     motorMode,
+    caregiverMode,
     micConsentGiven,
     onboardingCompleted
   } = preferences;
@@ -172,6 +184,9 @@ export function AccessibilityProvider({ children }) {
         ...prev,
         [key]: value
       };
+      if (key === "language") {
+        next.languageSelected = true;
+      }
       if (key === "speechMode" && value === true) {
         next.voiceControls = false;
       }
@@ -194,6 +209,7 @@ export function AccessibilityProvider({ children }) {
       sanitizePreferences({
         ...prev,
         ...overrides,
+        languageSelected: true,
         onboardingCompleted: true
       })
     );
@@ -202,6 +218,7 @@ export function AccessibilityProvider({ children }) {
   const replayOnboarding = useCallback(() => {
     setPreferences(prev => ({
       ...prev,
+      languageSelected: false,
       onboardingCompleted: false
     }));
   }, []);
@@ -437,6 +454,7 @@ export function AccessibilityProvider({ children }) {
   const speak = useCallback((text, optionsOrLang) => {
     const content = String(text ?? "").trim();
     if (!content) return false;
+    setLastSpokenCaption(content);
 
     const options =
       typeof optionsOrLang === "string"
@@ -522,7 +540,7 @@ export function AccessibilityProvider({ children }) {
       ) {
         console.info("[SwarSetu TTS] Skipped duplicate queued utterance:", {
           targetLang,
-          preview: content.slice(0, 40)
+          length: content.length
         });
         return true;
       }
@@ -531,7 +549,7 @@ export function AccessibilityProvider({ children }) {
         console.info("[SwarSetu TTS] Enqueued sequential utterance:", {
           queueLength: speechQueueRef.current.length,
           targetLang,
-          preview: content.slice(0, 40)
+          length: content.length
         });
       }
       return true;
@@ -687,7 +705,7 @@ export function AccessibilityProvider({ children }) {
         voiceLang: voice.lang,
         localService: voice.localService,
         delayedAfterCancel: wasBusy,
-        preview: content.slice(0, 40)
+        length: content.length
       });
 
       if (window.speechSynthesis.paused) {
@@ -756,6 +774,7 @@ export function AccessibilityProvider({ children }) {
 
   useEffect(() => {
     setSpeechError("");
+    setLastSpokenCaption("");
   }, [language]);
 
   useEffect(() => {
@@ -777,6 +796,7 @@ export function AccessibilityProvider({ children }) {
     root.dataset.a11yAudio = audioAssistance ? "on" : "off";
     root.dataset.a11yVoice = voiceControls ? "on" : "off";
     root.dataset.a11yMotor = motorMode ? "on" : "off";
+    root.dataset.a11yCaregiver = caregiverMode ? "on" : "off";
     root.lang = language;
   }, [
     fontScale,
@@ -787,6 +807,7 @@ export function AccessibilityProvider({ children }) {
     audioAssistance,
     voiceControls,
     motorMode,
+    caregiverMode,
     language
   ]);
 
@@ -812,6 +833,7 @@ export function AccessibilityProvider({ children }) {
     if (audioAssistance) modes.push("Voice-First");
     if (hearingMode) modes.push("Visual Mode");
     if (motorMode) modes.push("Motor Support");
+    if (caregiverMode) modes.push("Caregiver Assisted");
     if (speechMode) modes.push("Speech (Non-speaking)");
     if (voiceControls) modes.push("Voice Controls");
     if (fontScale > 1) modes.push("Large Text");
@@ -824,6 +846,7 @@ export function AccessibilityProvider({ children }) {
     audioAssistance,
     hearingMode,
     motorMode,
+    caregiverMode,
     fontScale,
     highContrast,
     reduceMotion
@@ -838,13 +861,16 @@ export function AccessibilityProvider({ children }) {
       visualAlerts: hearingMode,
       switchAndText: speechMode,
       largeMotorControls: motorMode,
-      deafBlindMode: audioAssistance && hearingMode
+      caregiverAssisted: caregiverMode,
+      deafBlindMode: audioAssistance && hearingMode,
+      allFourCombined: audioAssistance && hearingMode && speechMode && motorMode
     }),
-    [audioAssistance, hearingMode, voiceControls, speechMode, motorMode]
+    [audioAssistance, hearingMode, voiceControls, speechMode, motorMode, caregiverMode]
   );
 
   const value = useMemo(() => ({
     language,
+    languageSelected,
     setLanguage: value => updatePreference("language", value),
     fontScale,
     increaseText,
@@ -863,6 +889,8 @@ export function AccessibilityProvider({ children }) {
     setHearingMode: value => updatePreference("hearingMode", value),
     motorMode,
     setMotorMode: value => updatePreference("motorMode", value),
+    caregiverMode,
+    setCaregiverMode: value => updatePreference("caregiverMode", value),
     micConsentGiven,
     setMicConsentGiven: value => updatePreference("micConsentGiven", value),
     micPermissionState,
@@ -879,6 +907,7 @@ export function AccessibilityProvider({ children }) {
     voiceAvailableForLanguage,
     isVoiceAvailableFor,
     isSpeaking,
+    lastSpokenCaption,
     speechError,
     speak,
     stopSpeaking,

@@ -3,7 +3,7 @@ import { getDb } from "../db/index.js";
 import { generateSessionToken, hashSessionToken } from "../utils/auth.js";
 
 const ALLOWED_LANGUAGES = ["en", "hi", "kn"];
-const ALLOWED_CONFIRMATIONS = ["understood", "repeat", "help"];
+const ALLOWED_CONFIRMATIONS = ["understood", "repeat", "help", "clarification"];
 const ALLOWED_PRIORITIES = ["normal", "urgent"];
 const ALLOWED_CATEGORIES = [
   "water",
@@ -48,6 +48,7 @@ function mapRequestRow(row) {
   return {
     id: row.id,
     sessionId: row.session_id,
+    parentRequestId: row.parent_request_id || null,
     message: row.message,
     category: row.category || "custom",
     priority: row.priority || "normal",
@@ -55,6 +56,8 @@ function mapRequestRow(row) {
     accessibilityMode: parseAccessibilityMode(row.accessibility_mode),
     status: row.status,
     confirmation: row.confirmation || null,
+    needsClarification: Boolean(row.needs_clarification),
+    clarificationNote: row.clarification_note || null,
     responseId: row.response_id || null,
     createdAt: toIsoString(row.created_at),
     updatedAt: toIsoString(row.updated_at),
@@ -71,8 +74,48 @@ function mapResponseRow(row) {
     staffId: row.staff_id || null,
     message: row.message,
     language: row.language || "en",
+    needsClarification: Boolean(row.needs_clarification),
+    clarificationNote: row.clarification_note || null,
+    clarificationRequestedAt: toIsoString(row.clarification_requested_at),
+    inReplyToResponseId: row.in_reply_to_response_id || null,
+    clarificationResolved: Boolean(row.clarification_resolved),
     createdAt: toIsoString(row.created_at)
   };
+}
+
+async function attachThreadMetadata(db, mappedRows) {
+  if (!Array.isArray(mappedRows) || mappedRows.length === 0) return mappedRows;
+
+  const byId = new Map(mappedRows.map((item) => [item.id, item]));
+  const followUpCounts = new Map();
+
+  for (const item of mappedRows) {
+    if (item.parentRequestId) {
+      followUpCounts.set(
+        item.parentRequestId,
+        (followUpCounts.get(item.parentRequestId) || 0) + 1
+      );
+      if (!byId.has(item.parentRequestId)) {
+        const parentRow = await db.queryOne(
+          "SELECT * FROM patient_requests WHERE id = $1",
+          [item.parentRequestId]
+        );
+        if (parentRow) {
+          byId.set(parentRow.id, mapRequestRow(parentRow));
+        }
+      }
+    }
+  }
+
+  return mappedRows.map((item) => {
+    const parent = item.parentRequestId ? byId.get(item.parentRequestId) : null;
+    return {
+      ...item,
+      parentMessage: parent ? parent.message : null,
+      parentCreatedAt: parent ? parent.createdAt : null,
+      followUpCount: followUpCounts.get(item.id) || 0
+    };
+  });
 }
 
 function mapHistoryRow(row) {
@@ -118,7 +161,8 @@ export const createMessage = async (req, res, next) => {
       accessibilityMode = [],
       category = "custom",
       priority,
-      clientRequestKey
+      clientRequestKey,
+      parentRequestId
     } = req.body || {};
 
     if (
@@ -178,6 +222,17 @@ export const createMessage = async (req, res, next) => {
         ? clientRequestKey.trim().slice(0, 100)
         : null;
 
+    let normalizedParentRequestId = null;
+    if (parentRequestId !== undefined && parentRequestId !== null && parentRequestId !== "") {
+      if (typeof parentRequestId !== "string" || !parentRequestId.trim() || parentRequestId.trim().length > 100) {
+        return res.status(400).json({
+          success: false,
+          error: "Invalid parentRequestId"
+        });
+      }
+      normalizedParentRequestId = parentRequestId.trim();
+    }
+
     const db = getDb();
     const now = new Date().toISOString();
     const providedSessionToken = req.headers["x-session-token"];
@@ -209,6 +264,20 @@ export const createMessage = async (req, res, next) => {
       );
     }
 
+    let verifiedParentRow = null;
+    if (normalizedParentRequestId) {
+      verifiedParentRow = await db.queryOne(
+        "SELECT * FROM patient_requests WHERE id = $1",
+        [normalizedParentRequestId]
+      );
+      if (!verifiedParentRow || verifiedParentRow.session_id !== trimmedSessionId) {
+        return res.status(404).json({
+          success: false,
+          error: "Original request for follow-up was not found in this patient session"
+        });
+      }
+    }
+
     // Idempotency guard against accidental duplicate clicks
     if (normalizedClientKey) {
       const duplicate = await db.queryOne(
@@ -235,11 +304,12 @@ export const createMessage = async (req, res, next) => {
     try {
       await db.execute(
         `INSERT INTO patient_requests
-          (id, session_id, message, category, priority, language, accessibility_mode, status, confirmation, response_id, client_request_key, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+          (id, session_id, parent_request_id, message, category, priority, language, accessibility_mode, status, confirmation, response_id, client_request_key, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
         [
           requestId,
           trimmedSessionId,
+          normalizedParentRequestId,
           trimmedMessage,
           normalizedCategory,
           normalizedPriority,
@@ -282,14 +352,44 @@ export const createMessage = async (req, res, next) => {
       messageId: requestId,
       status: "submitted",
       actorType: "patient",
-      actorId: trimmedSessionId
+      actorId: trimmedSessionId,
+      note: normalizedParentRequestId
+        ? `Follow-up request linked to ${normalizedParentRequestId}`
+        : null
     });
+
+    if (verifiedParentRow) {
+      const parentNextStatus =
+        verifiedParentRow.status === "completed" ? "completed" : "further_assistance";
+      if (verifiedParentRow.status !== "completed" && verifiedParentRow.status !== "further_assistance") {
+        await db.execute(
+          "UPDATE patient_requests SET confirmation = 'help', status = 'further_assistance', updated_at = $1 WHERE id = $2",
+          [now, verifiedParentRow.id]
+        );
+      } else {
+        await db.execute(
+          "UPDATE patient_requests SET updated_at = $1 WHERE id = $2",
+          [now, verifiedParentRow.id]
+        );
+      }
+      await recordStatusHistory(db, {
+        messageId: verifiedParentRow.id,
+        status: parentNextStatus,
+        actorType: "patient",
+        actorId: trimmedSessionId,
+        note: `Follow-up request submitted: ${trimmedMessage.slice(0, 140)}`
+      });
+    }
 
     const createdRow = await db.queryOne(
       "SELECT * FROM patient_requests WHERE id = $1",
       [requestId]
     );
     const created = mapRequestRow(createdRow);
+    if (verifiedParentRow) {
+      created.parentMessage = verifiedParentRow.message;
+      created.parentCreatedAt = toIsoString(verifiedParentRow.created_at);
+    }
 
     return res.status(201).json({
       success: true,
@@ -338,7 +438,7 @@ export const getSessionMessages = async (req, res, next) => {
       [trimmedSessionId]
     );
 
-    const data = rows.map(mapRequestRow);
+    const data = await attachThreadMetadata(db, rows.map(mapRequestRow));
     return res.json({
       success: true,
       count: data.length,
@@ -389,7 +489,7 @@ export const getMessages = async (req, res, next) => {
       params
     );
 
-    let data = rows.map(mapRequestRow);
+    let data = await attachThreadMetadata(db, rows.map(mapRequestRow));
 
     if (typeof search === "string" && search.trim()) {
       const needle = search.trim().toLowerCase();
@@ -397,7 +497,9 @@ export const getMessages = async (req, res, next) => {
         (item) =>
           item.message.toLowerCase().includes(needle) ||
           item.sessionId.toLowerCase().includes(needle) ||
-          item.category.toLowerCase().includes(needle)
+          item.category.toLowerCase().includes(needle) ||
+          (item.parentMessage || "").toLowerCase().includes(needle) ||
+          (item.clarificationNote || "").toLowerCase().includes(needle)
       );
     }
 
@@ -446,10 +548,36 @@ export const getMessageById = async (req, res, next) => {
       [messageId]
     );
 
+    let parentRequest = null;
+    if (row.parent_request_id) {
+      const parentRow = await db.queryOne(
+        "SELECT * FROM patient_requests WHERE id = $1",
+        [row.parent_request_id]
+      );
+      if (parentRow) {
+        const parentResponses = await db.query(
+          "SELECT * FROM staff_responses WHERE message_id = $1 ORDER BY created_at ASC",
+          [parentRow.id]
+        );
+        parentRequest = {
+          ...mapRequestRow(parentRow),
+          responses: parentResponses.map(mapResponseRow)
+        };
+      }
+    }
+
+    const followUpRows = await db.query(
+      "SELECT * FROM patient_requests WHERE parent_request_id = $1 ORDER BY created_at ASC",
+      [messageId]
+    );
+
     return res.json({
       success: true,
       data: {
         ...mapRequestRow(row),
+        parentMessage: parentRequest ? parentRequest.message : null,
+        parentRequest,
+        followUpRequests: followUpRows.map(mapRequestRow),
         responses: responseRows.map(mapResponseRow),
         history: historyRows.map(mapHistoryRow)
       }
@@ -522,14 +650,21 @@ export const confirmMessage = async (req, res, next) => {
   try {
     const messageId =
       typeof req.params.messageId === "string" ? req.params.messageId.trim() : "";
-    const { status } = req.body || {};
+    const { status, responseId, note } = req.body || {};
 
     if (!ALLOWED_CONFIRMATIONS.includes(status)) {
       return res.status(400).json({
         success: false,
-        error: "Status must be understood, repeat, or help"
+        error: "Status must be understood, repeat, help, or clarification"
       });
     }
+
+    const trimmedNote =
+      typeof note === "string" && note.trim() ? note.trim().slice(0, 500) : null;
+    const requestedResponseId =
+      typeof responseId === "string" && responseId.trim()
+        ? responseId.trim().slice(0, 100)
+        : null;
 
     const db = getDb();
     const messageRow = await db.queryOne(
@@ -571,28 +706,71 @@ export const confirmMessage = async (req, res, next) => {
       });
     }
 
+    const targetResponseId = requestedResponseId || messageRow.response_id;
+    if (requestedResponseId) {
+      const targetResp = await db.queryOne(
+        "SELECT id FROM staff_responses WHERE id = $1 AND message_id = $2",
+        [requestedResponseId, messageId]
+      );
+      if (!targetResp) {
+        return res.status(404).json({
+          success: false,
+          error: "Matching staff response not found for this request"
+        });
+      }
+    }
+
     const nextStatus =
       status === "understood"
         ? "completed"
-        : status === "repeat"
-          ? "repeat_requested"
-          : "further_assistance";
+        : status === "clarification"
+          ? "clarification_needed"
+          : status === "repeat"
+            ? "repeat_requested"
+            : "further_assistance";
 
+    const needsClarification = status === "clarification" || status === "repeat";
     const now = new Date().toISOString();
 
     await db.execute(
       `UPDATE patient_requests
-       SET confirmation = $1, status = $2, confirmed_at = $3, updated_at = $4
-       WHERE id = $5`,
-      [status, nextStatus, now, now, messageId]
+       SET confirmation = $1, status = $2, needs_clarification = $3, clarification_note = $4, confirmed_at = $5, updated_at = $6
+       WHERE id = $7`,
+      [
+        status,
+        nextStatus,
+        needsClarification,
+        needsClarification ? trimmedNote : null,
+        now,
+        now,
+        messageId
+      ]
     );
+
+    if (needsClarification && targetResponseId) {
+      await db.execute(
+        `UPDATE staff_responses
+         SET needs_clarification = $1, clarification_note = $2, clarification_requested_at = $3, clarification_resolved = $4
+         WHERE id = $5`,
+        [true, trimmedNote, now, false, targetResponseId]
+      );
+    } else if (status === "understood") {
+      await db.execute(
+        `UPDATE staff_responses
+         SET clarification_resolved = $1
+         WHERE message_id = $2 AND needs_clarification = $3`,
+        [true, messageId, true]
+      );
+    }
 
     await recordStatusHistory(db, {
       messageId,
       status: nextStatus,
       actorType: "patient",
       actorId: messageRow.session_id,
-      note: `Patient confirmation: ${status}`
+      note: trimmedNote
+        ? `Patient ${status}: ${trimmedNote}`
+        : `Patient confirmation: ${status}`
     });
 
     const updated = await db.queryOne(
@@ -616,7 +794,8 @@ export const createResponse = async (req, res, next) => {
       sessionId,
       messageId,
       message,
-      language = "en"
+      language = "en",
+      inReplyToResponseId
     } = req.body || {};
 
     if (
@@ -659,9 +838,24 @@ export const createResponse = async (req, res, next) => {
     const responseId = randomUUID();
     const now = new Date().toISOString();
 
+    let resolvedReplyToId =
+      typeof inReplyToResponseId === "string" && inReplyToResponseId.trim()
+        ? inReplyToResponseId.trim().slice(0, 100)
+        : null;
+
+    if (!resolvedReplyToId) {
+      const flaggedResp = await db.queryOne(
+        "SELECT id FROM staff_responses WHERE message_id = $1 AND needs_clarification = $2 AND clarification_resolved = $3 ORDER BY created_at DESC LIMIT 1",
+        [patientRow.id, true, false]
+      );
+      if (flaggedResp) {
+        resolvedReplyToId = flaggedResp.id;
+      }
+    }
+
     await db.execute(
-      `INSERT INTO staff_responses (id, message_id, session_id, staff_id, message, language, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      `INSERT INTO staff_responses (id, message_id, session_id, staff_id, message, language, in_reply_to_response_id, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
       [
         responseId,
         patientRow.id,
@@ -669,22 +863,31 @@ export const createResponse = async (req, res, next) => {
         req.staff?.id || null,
         trimmedMessage,
         trimmedLanguage,
+        resolvedReplyToId,
         now
       ]
     );
 
     await db.execute(
+      `UPDATE staff_responses
+       SET clarification_resolved = $1
+       WHERE message_id = $2 AND needs_clarification = $3 AND clarification_resolved = $4`,
+      [true, patientRow.id, true, false]
+    );
+
+    await db.execute(
       `UPDATE patient_requests
-       SET response_id = $1, status = 'staff_responded', confirmation = NULL, confirmed_at = NULL, updated_at = $2
-       WHERE id = $3`,
-      [responseId, now, patientRow.id]
+       SET response_id = $1, status = 'staff_responded', confirmation = NULL, needs_clarification = $2, clarification_note = NULL, confirmed_at = NULL, updated_at = $3
+       WHERE id = $4`,
+      [responseId, false, now, patientRow.id]
     );
 
     await recordStatusHistory(db, {
       messageId: patientRow.id,
       status: "staff_responded",
       actorType: "staff",
-      actorId: req.staff?.id || null
+      actorId: req.staff?.id || null,
+      note: resolvedReplyToId ? "Clarification response sent to patient" : null
     });
 
     const createdRow = await db.queryOne(

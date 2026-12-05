@@ -32,6 +32,7 @@ function StatsCards({ requests, t }) {
           r.status === "in_progress" ||
           r.status === "staff_responded" ||
           r.status === "repeat_requested" ||
+          r.status === "clarification_needed" ||
           r.status === "further_assistance"
       ).length,
       icon: Loader2,

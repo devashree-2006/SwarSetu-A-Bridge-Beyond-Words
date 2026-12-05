@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS patient_sessions (
 CREATE TABLE IF NOT EXISTS patient_requests (
   id TEXT PRIMARY KEY,
   session_id TEXT NOT NULL REFERENCES patient_sessions(session_id) ON DELETE CASCADE,
+  parent_request_id TEXT REFERENCES patient_requests(id) ON DELETE SET NULL,
   message TEXT NOT NULL,
   category TEXT NOT NULL DEFAULT 'custom',
   priority TEXT NOT NULL DEFAULT 'normal',
@@ -50,6 +51,8 @@ CREATE TABLE IF NOT EXISTS patient_requests (
   accessibility_mode TEXT NOT NULL DEFAULT '[]',
   status TEXT NOT NULL DEFAULT 'submitted',
   confirmation TEXT,
+  needs_clarification BOOLEAN NOT NULL DEFAULT FALSE,
+  clarification_note TEXT,
   response_id TEXT,
   client_request_key TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -64,6 +67,11 @@ CREATE TABLE IF NOT EXISTS staff_responses (
   staff_id TEXT REFERENCES staff_accounts(id) ON DELETE SET NULL,
   message TEXT NOT NULL,
   language TEXT NOT NULL DEFAULT 'en',
+  needs_clarification BOOLEAN NOT NULL DEFAULT FALSE,
+  clarification_note TEXT,
+  clarification_requested_at TIMESTAMPTZ,
+  in_reply_to_response_id TEXT,
+  clarification_resolved BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -77,7 +85,17 @@ CREATE TABLE IF NOT EXISTS request_status_history (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE patient_requests ADD COLUMN IF NOT EXISTS parent_request_id TEXT REFERENCES patient_requests(id) ON DELETE SET NULL;
+ALTER TABLE patient_requests ADD COLUMN IF NOT EXISTS needs_clarification BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE patient_requests ADD COLUMN IF NOT EXISTS clarification_note TEXT;
+ALTER TABLE staff_responses ADD COLUMN IF NOT EXISTS needs_clarification BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE staff_responses ADD COLUMN IF NOT EXISTS clarification_note TEXT;
+ALTER TABLE staff_responses ADD COLUMN IF NOT EXISTS clarification_requested_at TIMESTAMPTZ;
+ALTER TABLE staff_responses ADD COLUMN IF NOT EXISTS in_reply_to_response_id TEXT;
+ALTER TABLE staff_responses ADD COLUMN IF NOT EXISTS clarification_resolved BOOLEAN NOT NULL DEFAULT FALSE;
+
 CREATE INDEX IF NOT EXISTS idx_requests_session_id ON patient_requests(session_id);
+CREATE INDEX IF NOT EXISTS idx_requests_parent_id ON patient_requests(parent_request_id);
 CREATE INDEX IF NOT EXISTS idx_requests_status ON patient_requests(status);
 CREATE INDEX IF NOT EXISTS idx_requests_priority ON patient_requests(priority);
 CREATE INDEX IF NOT EXISTS idx_requests_created_at ON patient_requests(created_at DESC);
@@ -113,6 +131,7 @@ CREATE TABLE IF NOT EXISTS patient_sessions (
 CREATE TABLE IF NOT EXISTS patient_requests (
   id TEXT PRIMARY KEY,
   session_id TEXT NOT NULL REFERENCES patient_sessions(session_id) ON DELETE CASCADE,
+  parent_request_id TEXT REFERENCES patient_requests(id) ON DELETE SET NULL,
   message TEXT NOT NULL,
   category TEXT NOT NULL DEFAULT 'custom',
   priority TEXT NOT NULL DEFAULT 'normal',
@@ -120,6 +139,8 @@ CREATE TABLE IF NOT EXISTS patient_requests (
   accessibility_mode TEXT NOT NULL DEFAULT '[]',
   status TEXT NOT NULL DEFAULT 'submitted',
   confirmation TEXT,
+  needs_clarification INTEGER NOT NULL DEFAULT 0,
+  clarification_note TEXT,
   response_id TEXT,
   client_request_key TEXT,
   created_at TEXT NOT NULL,
@@ -134,6 +155,11 @@ CREATE TABLE IF NOT EXISTS staff_responses (
   staff_id TEXT REFERENCES staff_accounts(id) ON DELETE SET NULL,
   message TEXT NOT NULL,
   language TEXT NOT NULL DEFAULT 'en',
+  needs_clarification INTEGER NOT NULL DEFAULT 0,
+  clarification_note TEXT,
+  clarification_requested_at TEXT,
+  in_reply_to_response_id TEXT,
+  clarification_resolved INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
 
@@ -158,6 +184,17 @@ CREATE INDEX IF NOT EXISTS idx_responses_session_id ON staff_responses(session_i
 CREATE INDEX IF NOT EXISTS idx_responses_message_id ON staff_responses(message_id);
 CREATE INDEX IF NOT EXISTS idx_history_message_id ON request_status_history(message_id);
 `;
+
+function ensureSqliteColumns(db, tableName, columns) {
+  const existing = new Set(
+    db.prepare(`PRAGMA table_info(${tableName})`).all().map((col) => col.name)
+  );
+  for (const [colName, colDef] of columns) {
+    if (!existing.has(colName)) {
+      db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${colName} ${colDef}`);
+    }
+  }
+}
 
 async function createPostgresAdapter(connectionString) {
   const useSsl =
@@ -205,6 +242,19 @@ async function createSqliteAdapter() {
   fs.mkdirSync(path.dirname(sqlitePath), { recursive: true });
   const db = new DatabaseSync(sqlitePath);
   db.exec(SQLITE_SCHEMA_SQL);
+  ensureSqliteColumns(db, "patient_requests", [
+    ["parent_request_id", "TEXT REFERENCES patient_requests(id) ON DELETE SET NULL"],
+    ["needs_clarification", "INTEGER NOT NULL DEFAULT 0"],
+    ["clarification_note", "TEXT"]
+  ]);
+  ensureSqliteColumns(db, "staff_responses", [
+    ["needs_clarification", "INTEGER NOT NULL DEFAULT 0"],
+    ["clarification_note", "TEXT"],
+    ["clarification_requested_at", "TEXT"],
+    ["in_reply_to_response_id", "TEXT"],
+    ["clarification_resolved", "INTEGER NOT NULL DEFAULT 0"]
+  ]);
+  db.exec("CREATE INDEX IF NOT EXISTS idx_requests_parent_id ON patient_requests(parent_request_id);");
 
   return {
     mode: "sqlite",

@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS patient_sessions (
 CREATE TABLE IF NOT EXISTS patient_requests (
   id TEXT PRIMARY KEY,
   session_id TEXT NOT NULL REFERENCES patient_sessions(session_id) ON DELETE CASCADE,
+  parent_request_id TEXT REFERENCES patient_requests(id) ON DELETE SET NULL,
   message TEXT NOT NULL,
   category TEXT NOT NULL DEFAULT 'custom',
   priority TEXT NOT NULL DEFAULT 'normal',
@@ -29,6 +30,8 @@ CREATE TABLE IF NOT EXISTS patient_requests (
   accessibility_mode TEXT NOT NULL DEFAULT '[]',
   status TEXT NOT NULL DEFAULT 'submitted',
   confirmation TEXT,
+  needs_clarification BOOLEAN NOT NULL DEFAULT FALSE,
+  clarification_note TEXT,
   response_id TEXT,
   client_request_key TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -43,6 +46,11 @@ CREATE TABLE IF NOT EXISTS staff_responses (
   staff_id TEXT REFERENCES staff_accounts(id) ON DELETE SET NULL,
   message TEXT NOT NULL,
   language TEXT NOT NULL DEFAULT 'en',
+  needs_clarification BOOLEAN NOT NULL DEFAULT FALSE,
+  clarification_note TEXT,
+  clarification_requested_at TIMESTAMPTZ,
+  in_reply_to_response_id TEXT,
+  clarification_resolved BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -57,6 +65,7 @@ CREATE TABLE IF NOT EXISTS request_status_history (
 );
 
 CREATE INDEX IF NOT EXISTS idx_requests_session_id ON patient_requests(session_id);
+CREATE INDEX IF NOT EXISTS idx_requests_parent_id ON patient_requests(parent_request_id);
 CREATE INDEX IF NOT EXISTS idx_requests_status ON patient_requests(status);
 CREATE INDEX IF NOT EXISTS idx_requests_priority ON patient_requests(priority);
 CREATE INDEX IF NOT EXISTS idx_requests_created_at ON patient_requests(created_at DESC);

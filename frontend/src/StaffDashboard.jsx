@@ -203,7 +203,7 @@ function StaffDashboard({
     });
   }, [requests, searchQuery, statusFilter, urgencyFilter, sortOrder]);
 
-  async function handleSendResponse(request, message, language) {
+  async function handleSendResponse(request, message, language, inReplyToResponseId) {
     if (!request || sending) return false;
 
     setSending(true);
@@ -215,7 +215,8 @@ function StaffDashboard({
         sessionId: request.sessionId,
         messageId: request.id,
         message,
-        language
+        language,
+        inReplyToResponseId
       });
 
       await Promise.all([
@@ -309,6 +310,42 @@ function StaffDashboard({
 
         <StatsCards requests={requests} t={t} />
 
+        {(requests.some(
+          (r) =>
+            (r.needsClarification || r.status === "clarification_needed") &&
+            r.status !== "completed"
+        ) ||
+          requests.some((r) => r.status === "further_assistance")) && (
+          <div className="staff-followup-alerts" role="status" aria-live="polite">
+            {requests.filter(
+              (r) =>
+                (r.needsClarification || r.status === "clarification_needed") &&
+                r.status !== "completed"
+            ).length > 0 && (
+              <span className="clarification-pill">
+                {t.alertsBannerClarification.replace(
+                  "{count}",
+                  String(
+                    requests.filter(
+                      (r) =>
+                        (r.needsClarification || r.status === "clarification_needed") &&
+                        r.status !== "completed"
+                    ).length
+                  )
+                )}
+              </span>
+            )}
+            {requests.filter((r) => r.status === "further_assistance").length > 0 && (
+              <span className="followup-pill">
+                {t.alertsBannerHelp.replace(
+                  "{count}",
+                  String(requests.filter((r) => r.status === "further_assistance").length)
+                )}
+              </span>
+            )}
+          </div>
+        )}
+
         <div className="dashboard-content">
           <RequestList
             requests={filteredRequests}
@@ -335,6 +372,8 @@ function StaffDashboard({
 
           <ResponsePanel
             selectedRequest={selectedRequest}
+            parentRequest={selectedDetail?.parentRequest || null}
+            followUpRequests={selectedDetail?.followUpRequests || []}
             responses={selectedDetail?.responses || []}
             history={selectedDetail?.history || []}
             sending={sending}
@@ -345,6 +384,11 @@ function StaffDashboard({
             t={t}
             onSendResponse={handleSendResponse}
             onUpdateStatus={handleStatusUpdate}
+            onSelectRequest={(reqItem) => {
+              setSelectedRequestId(reqItem.id);
+              setSendError("");
+              setActionSuccess("");
+            }}
           />
         </div>
       </main>

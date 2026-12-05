@@ -60,8 +60,17 @@ export function formatApiError(
   return rawMsg || fallback || "";
 }
 
+const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
+
 async function apiRequest(path, options = {}) {
-  const { headers = {}, includeStaffAuth = false, sessionToken, ...rest } = options;
+  const {
+    headers = {},
+    includeStaffAuth = false,
+    sessionToken,
+    timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+    signal: callerSignal,
+    ...rest
+  } = options;
 
   const finalHeaders = {
     ...(rest.body ? { "Content-Type": "application/json" } : {}),
@@ -79,26 +88,55 @@ async function apiRequest(path, options = {}) {
     finalHeaders["X-Session-Token"] = sessionToken;
   }
 
+  const controller = new AbortController();
+  let timedOut = false;
+  const onCallerAbort = () => {
+    controller.abort(callerSignal?.reason);
+  };
+
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      controller.abort(callerSignal.reason);
+    } else {
+      callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+    }
+  }
+
+  const timeoutId =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : null;
+
   let response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       ...rest,
+      signal: controller.signal,
       credentials: "include",
       headers: finalHeaders
     });
   } catch (networkErr) {
-    if (networkErr?.name === "AbortError") {
+    if (networkErr?.name === "AbortError" && !timedOut) {
       throw networkErr;
     }
     console.warn(
       "[SwarSetu API] Network request failed:",
       path,
-      networkErr?.message || networkErr
+      timedOut ? "timeout" : networkErr?.message || networkErr
     );
-    const error = new Error("NETWORK_ERROR");
+    const error = new Error(timedOut ? "REQUEST_TIMEOUT" : "NETWORK_ERROR");
     error.isNetworkError = true;
+    error.isTimeout = timedOut;
     error.originalMessage = networkErr?.message || "";
     throw error;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+    if (callerSignal) {
+      callerSignal.removeEventListener("abort", onCallerAbort);
+    }
   }
 
   const payload = await response.json().catch(() => ({}));
@@ -169,7 +207,8 @@ export async function createPatientRequest({
   priority,
   language = "en",
   accessibilityMode = [],
-  clientRequestKey
+  clientRequestKey,
+  parentRequestId
 }) {
   const payload = await apiRequest("/api/messages", {
     method: "POST",
@@ -181,7 +220,8 @@ export async function createPatientRequest({
       ...(priority ? { priority } : {}),
       language,
       accessibilityMode,
-      ...(clientRequestKey ? { clientRequestKey } : {})
+      ...(clientRequestKey ? { clientRequestKey } : {}),
+      ...(parentRequestId ? { parentRequestId } : {})
     })
   });
 
@@ -223,14 +263,20 @@ export async function fetchStaffResponses(
 export async function confirmPatientResponse({
   messageId,
   status,
-  sessionToken
+  sessionToken,
+  responseId,
+  note
 }) {
   const payload = await apiRequest(
     `/api/messages/${encodeURIComponent(messageId)}/confirmation`,
     {
       method: "POST",
       sessionToken,
-      body: JSON.stringify({ status })
+      body: JSON.stringify({
+        status,
+        ...(responseId ? { responseId } : {}),
+        ...(note ? { note } : {})
+      })
     }
   );
 
@@ -293,7 +339,8 @@ export async function sendStaffResponse({
   sessionId,
   messageId,
   message,
-  language = "en"
+  language = "en",
+  inReplyToResponseId
 }) {
   const payload = await apiRequest("/api/responses", {
     method: "POST",
@@ -302,7 +349,8 @@ export async function sendStaffResponse({
       sessionId,
       messageId,
       message,
-      language
+      language,
+      ...(inReplyToResponseId ? { inReplyToResponseId } : {})
     })
   });
 
