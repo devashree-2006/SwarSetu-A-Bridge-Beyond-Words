@@ -173,7 +173,11 @@ export function AccessibilityProvider({ children }) {
   const isSpeakingRef = useRef(false);
   const utteranceSeqRef = useRef(0);
   const [availableVoices, setAvailableVoices] = useState(() => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    if (
+      typeof window !== "undefined" &&
+      window.speechSynthesis &&
+      typeof window.speechSynthesis.getVoices === "function"
+    ) {
       return window.speechSynthesis.getVoices();
     }
     return [];
@@ -263,7 +267,11 @@ export function AccessibilityProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+    if (
+      typeof window === "undefined" ||
+      !window.speechSynthesis ||
+      typeof window.speechSynthesis.getVoices !== "function"
+    ) {
       return undefined;
     }
 
@@ -359,7 +367,8 @@ export function AccessibilityProvider({ children }) {
   }, [clearSpeechTimers]);
 
   const speechSupported =
-    typeof window !== "undefined" && "speechSynthesis" in window;
+    typeof window !== "undefined" &&
+    Boolean(window.speechSynthesis && typeof window.SpeechSynthesisUtterance !== "undefined");
 
   const speechRecognitionSupported =
     typeof window !== "undefined" &&
@@ -478,7 +487,9 @@ export function AccessibilityProvider({ children }) {
       if (!speechSupported) return false;
       const target = VALID_LANGUAGE_CODES.includes(langCode) ? langCode : language;
       const currentVoices =
-        typeof window !== "undefined" && window.speechSynthesis
+        typeof window !== "undefined" &&
+        window.speechSynthesis &&
+        typeof window.speechSynthesis.getVoices === "function"
           ? window.speechSynthesis.getVoices()
           : [];
       const voicesToCheck =
@@ -507,7 +518,11 @@ export function AccessibilityProvider({ children }) {
       : language;
     const targetLocale = getTargetSpeechLocale(targetLang);
 
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+    if (
+      typeof window === "undefined" ||
+      !window.speechSynthesis ||
+      typeof window.SpeechSynthesisUtterance === "undefined"
+    ) {
       console.warn("[SwarSetu TTS] speechSynthesis unsupported in browser");
       setSpeechError(translate(targetLang, "accessibility", "speechUnavailable"));
       options.onError?.("unsupported");

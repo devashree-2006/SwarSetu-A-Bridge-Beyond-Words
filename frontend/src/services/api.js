@@ -1,6 +1,13 @@
+const isBrowser = typeof window !== "undefined";
+const isViteDevOrigin =
+  import.meta.env.DEV &&
+  isBrowser &&
+  Boolean(window.location?.port) &&
+  window.location.port !== "5000";
+
 const API_BASE_URL = (
   import.meta.env.VITE_API_URL ||
-  (import.meta.env.DEV ? "http://localhost:5000" : "")
+  (isViteDevOrigin ? "" : import.meta.env.DEV ? "http://localhost:5000" : "")
 ).replace(/\/+$/, "");
 
 const STAFF_TOKEN_KEY = "swarsetu-staff-token";
@@ -139,7 +146,19 @@ async function apiRequest(path, options = {}) {
     }
   }
 
-  const payload = await response.json().catch(() => ({}));
+  const contentType = String(response.headers?.get?.("content-type") || "");
+  const payload = await response.json().catch(() => null);
+
+  if (!payload || typeof payload !== "object") {
+    const error = new Error(
+      response.ok
+        ? "API returned a non-JSON response. Please check your backend/VITE_API_URL configuration."
+        : `Request failed with status ${response.status}`
+    );
+    error.status = response.status;
+    error.isServerError = response.status >= 500 || (response.ok && !contentType.includes("json"));
+    throw error;
+  }
 
   if (!response.ok || payload.success === false) {
     const apiMessage = payload.error || payload.message || "";

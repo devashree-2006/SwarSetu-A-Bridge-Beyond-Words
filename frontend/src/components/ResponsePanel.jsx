@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Languages, MessageSquare, Send } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Languages, MessageSquare, Send } from "lucide-react";
 import {
   SUPPORTED_LANGUAGES,
   getLanguageDisplayName
@@ -21,6 +21,9 @@ function formatDateTime(isoString) {
 }
 
 function ResponsePanel({
+  panelRef = null,
+  queueCount = 0,
+  onBackToQueue = null,
   selectedRequest,
   parentRequest = null,
   followUpRequests = [],
@@ -137,7 +140,24 @@ function ResponsePanel({
     selectedRequest.status !== "completed";
 
   return (
-    <section className="panel response-panel">
+    <section
+      id="staff-response-panel"
+      ref={panelRef}
+      className="panel response-panel"
+    >
+      {onBackToQueue && (
+        <button
+          type="button"
+          className="mobile-back-queue-btn"
+          onClick={onBackToQueue}
+        >
+          <ArrowLeft size={16} aria-hidden="true" />
+          <span>
+            {t.incomingTitle} ({queueCount})
+          </span>
+        </button>
+      )}
+
       <div className="panel-heading">
         <div>
           <h2>{t.panelTitle}</h2>
@@ -231,44 +251,6 @@ function ResponsePanel({
         )}
       </div>
 
-      <div className="status-action-bar">
-        <span className="status-actions-title">{t.statusActionsLabel}</span>
-        <div className="status-actions-buttons">
-          <button
-            type="button"
-            className="status-action-btn"
-            onClick={() => onUpdateStatus?.(selectedRequest, "received")}
-            disabled={updatingStatus || selectedRequest.status === "received"}
-          >
-            {t.markReceived}
-          </button>
-          <button
-            type="button"
-            className="status-action-btn"
-            onClick={() => onUpdateStatus?.(selectedRequest, "in_progress")}
-            disabled={updatingStatus || selectedRequest.status === "in_progress"}
-          >
-            {updatingStatus ? t.updatingStatus : t.markInProgress}
-          </button>
-          <button
-            type="button"
-            className="status-action-btn success"
-            onClick={() => onUpdateStatus?.(selectedRequest, "completed")}
-            disabled={updatingStatus || selectedRequest.status === "completed"}
-          >
-            {t.markCompleted}
-          </button>
-          <button
-            type="button"
-            className="status-action-btn warn"
-            onClick={() => onUpdateStatus?.(selectedRequest, "further_assistance")}
-            disabled={updatingStatus || selectedRequest.status === "further_assistance"}
-          >
-            {t.askMoreInfo}
-          </button>
-        </div>
-      </div>
-
       {hasClarificationPending && (
         <div className="clarification-alert-box" role="status">
           <strong>
@@ -308,6 +290,137 @@ function ResponsePanel({
             )}
         </div>
       )}
+
+      <div className="staff-actions-workbench">
+        <div className="status-action-bar">
+          <span className="status-actions-title">{t.statusActionsLabel}</span>
+          <div className="status-actions-buttons">
+            <button
+              type="button"
+              className="status-action-btn"
+              onClick={() => onUpdateStatus?.(selectedRequest, "received")}
+              disabled={updatingStatus || selectedRequest.status === "received"}
+            >
+              {t.markReceived}
+            </button>
+            <button
+              type="button"
+              className="status-action-btn"
+              onClick={() => onUpdateStatus?.(selectedRequest, "in_progress")}
+              disabled={updatingStatus || selectedRequest.status === "in_progress"}
+            >
+              {updatingStatus ? t.updatingStatus : t.markInProgress}
+            </button>
+            <button
+              type="button"
+              className="status-action-btn success"
+              onClick={() => onUpdateStatus?.(selectedRequest, "completed")}
+              disabled={updatingStatus || selectedRequest.status === "completed"}
+            >
+              {t.markCompleted}
+            </button>
+            <button
+              type="button"
+              className="status-action-btn warn"
+              onClick={() => onUpdateStatus?.(selectedRequest, "further_assistance")}
+              disabled={updatingStatus || selectedRequest.status === "further_assistance"}
+            >
+              {t.askMoreInfo}
+            </button>
+          </div>
+        </div>
+
+        <div className="staff-reply-composer">
+          <label htmlFor="response-language">
+            <Languages size={17} aria-hidden="true" /> {t.responseLanguageLabel}
+          </label>
+
+          <select
+            id="response-language"
+            name="responseLanguage"
+            value={language}
+            onChange={(e) => setLanguage(e.target.value)}
+            disabled={sending}
+          >
+            {SUPPORTED_LANGUAGES.map((lang) => (
+              <option key={lang.code} value={lang.code}>
+                {lang.nativeName} ({getLanguageDisplayName(lang.code, staffLanguage)})
+              </option>
+            ))}
+          </select>
+
+          <div className="quick-replies-box">
+            <span className="quick-replies-title">{t.quickRepliesLabel}</span>
+            <p className="quick-replies-note">{t.quickRepliesNote}</p>
+
+            <div className="quick-replies-grid">
+              {STAFF_QUICK_REPLIES.map((reply) => {
+                const replyText = reply.text[language] || reply.text.en;
+                const meaningText = reply.text[staffLanguage];
+
+                return (
+                  <button
+                    type="button"
+                    key={reply.id}
+                    className="quick-reply-btn"
+                    onClick={() => {
+                      setResponse(replyText);
+                      if (validationError) setValidationError("");
+                    }}
+                    disabled={sending}
+                  >
+                    <span>{replyText}</span>
+                    {staffLanguage !== language && meaningText && (
+                      <small>{meaningText}</small>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <label htmlFor="staff-response">{t.yourResponseLabel}</label>
+
+          <textarea
+            id="staff-response"
+            name="staffResponse"
+            placeholder={t.responsePlaceholder}
+            value={response}
+            onChange={(e) => {
+              setResponse(e.target.value);
+              if (validationError) setValidationError("");
+            }}
+            rows="4"
+            disabled={sending}
+          />
+
+          {(validationError || sendError) && (
+            <p className="panel-error" role="alert">
+              {validationError || sendError}
+            </p>
+          )}
+
+          {actionSuccess && !validationError && !sendError && (
+            <p className="panel-success" role="status" aria-live="polite">
+              {actionSuccess}
+            </p>
+          )}
+
+          <button
+            type="button"
+            className="send-button"
+            onClick={handleSend}
+            disabled={sending}
+          >
+            <Send size={17} aria-hidden="true" />
+            {sending
+              ? t.sendingButton
+              : hasClarificationPending
+                ? t.sendClarificationButton
+                : t.sendButton}
+          </button>
+        </div>
+      </div>
 
       {followUpRequests.length > 0 && (
         <div className="linked-context-box">
@@ -380,95 +493,6 @@ function ResponsePanel({
           ))}
         </div>
       )}
-
-      <label htmlFor="response-language">
-        <Languages size={17} aria-hidden="true" /> {t.responseLanguageLabel}
-      </label>
-
-      <select
-        id="response-language"
-        name="responseLanguage"
-        value={language}
-        onChange={(e) => setLanguage(e.target.value)}
-        disabled={sending}
-      >
-        {SUPPORTED_LANGUAGES.map((lang) => (
-          <option key={lang.code} value={lang.code}>
-            {lang.nativeName} ({getLanguageDisplayName(lang.code, staffLanguage)})
-          </option>
-        ))}
-      </select>
-
-      <div className="quick-replies-box">
-        <span className="quick-replies-title">{t.quickRepliesLabel}</span>
-        <p className="quick-replies-note">{t.quickRepliesNote}</p>
-
-        <div className="quick-replies-grid">
-          {STAFF_QUICK_REPLIES.map((reply) => {
-            const replyText = reply.text[language] || reply.text.en;
-            const meaningText = reply.text[staffLanguage];
-
-            return (
-              <button
-                type="button"
-                key={reply.id}
-                className="quick-reply-btn"
-                onClick={() => {
-                  setResponse(replyText);
-                  if (validationError) setValidationError("");
-                }}
-                disabled={sending}
-              >
-                <span>{replyText}</span>
-                {staffLanguage !== language && meaningText && (
-                  <small>{meaningText}</small>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <label htmlFor="staff-response">{t.yourResponseLabel}</label>
-
-      <textarea
-        id="staff-response"
-        name="staffResponse"
-        placeholder={t.responsePlaceholder}
-        value={response}
-        onChange={(e) => {
-          setResponse(e.target.value);
-          if (validationError) setValidationError("");
-        }}
-        rows="4"
-        disabled={sending}
-      />
-
-      {(validationError || sendError) && (
-        <p className="panel-error" role="alert">
-          {validationError || sendError}
-        </p>
-      )}
-
-      {actionSuccess && !validationError && !sendError && (
-        <p className="panel-success" role="status" aria-live="polite">
-          {actionSuccess}
-        </p>
-      )}
-
-      <button
-        type="button"
-        className="send-button"
-        onClick={handleSend}
-        disabled={sending}
-      >
-        <Send size={17} aria-hidden="true" />
-        {sending
-          ? t.sendingButton
-          : hasClarificationPending
-            ? t.sendClarificationButton
-            : t.sendButton}
-      </button>
     </section>
   );
 }

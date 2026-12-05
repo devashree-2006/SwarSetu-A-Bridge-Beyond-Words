@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import DashboardHeader from "./components/DashboardHeader";
 import StatsCards from "./components/StatsCards";
@@ -51,6 +51,8 @@ function StaffDashboard({
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [sendError, setSendError] = useState("");
   const [actionSuccess, setActionSuccess] = useState("");
+  const [mobileActivePane, setMobileActivePane] = useState("actions");
+  const responsePanelRef = useRef(null);
 
   useEffect(() => {
     try {
@@ -91,7 +93,10 @@ function StaffDashboard({
           if (previousId && data.some((item) => item.id === previousId)) {
             return previousId;
           }
-          return data[0]?.id ?? null;
+          const urgentPending = data.find(
+            (item) => item.priority === "urgent" && item.status !== "completed"
+          );
+          return urgentPending?.id ?? data[0]?.id ?? null;
         });
       } catch (err) {
         if (err.name === "AbortError") return;
@@ -278,6 +283,22 @@ function StaffDashboard({
     }
   }
 
+  const selectRequestAndFocusActions = useCallback((reqItem) => {
+    if (!reqItem) return;
+    setSelectedRequestId(reqItem.id);
+    setSendError("");
+    setActionSuccess("");
+    setMobileActivePane("actions");
+    if (typeof window !== "undefined" && window.innerWidth <= 980) {
+      requestAnimationFrame(() => {
+        responsePanelRef.current?.scrollIntoView?.({
+          behavior: "smooth",
+          block: "start"
+        });
+      });
+    }
+  }, []);
+
   return (
     <div className="app staff-dashboard">
       <DashboardHeader
@@ -346,7 +367,49 @@ function StaffDashboard({
           </div>
         )}
 
-        <div className="dashboard-content">
+        <div className="mobile-pane-switcher" role="tablist" aria-label={t.panelTitle}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileActivePane === "queue" || !selectedRequest}
+            className={`mobile-pane-tab ${
+              mobileActivePane === "queue" || !selectedRequest ? "active" : ""
+            }`}
+            onClick={() => setMobileActivePane("queue")}
+          >
+            <span>{t.incomingTitle}</span>
+            <span className="mobile-pane-count">{filteredRequests.length}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileActivePane === "actions" && Boolean(selectedRequest)}
+            className={`mobile-pane-tab ${
+              mobileActivePane === "actions" && selectedRequest ? "active" : ""
+            } ${
+              selectedRequest?.priority === "urgent" &&
+              selectedRequest?.status !== "completed"
+                ? "has-urgent"
+                : ""
+            }`}
+            onClick={() => setMobileActivePane("actions")}
+            disabled={!selectedRequest}
+          >
+            <span>{t.statusActionsLabel}</span>
+            {selectedRequest && (
+              <span className="mobile-pane-dot" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+
+        <div
+          className={`dashboard-content ${
+            mobileActivePane === "actions" && selectedRequest
+              ? "mobile-pane-actions"
+              : "mobile-pane-queue"
+          }`}
+        >
           <RequestList
             requests={filteredRequests}
             selectedRequest={selectedRequest}
@@ -363,14 +426,13 @@ function StaffDashboard({
             onSortOrderChange={setSortOrder}
             onRefresh={() => loadRequests({ manual: true })}
             t={t}
-            onSelect={(request) => {
-              setSelectedRequestId(request.id);
-              setSendError("");
-              setActionSuccess("");
-            }}
+            onSelect={selectRequestAndFocusActions}
           />
 
           <ResponsePanel
+            panelRef={responsePanelRef}
+            queueCount={filteredRequests.length}
+            onBackToQueue={() => setMobileActivePane("queue")}
             selectedRequest={selectedRequest}
             parentRequest={selectedDetail?.parentRequest || null}
             followUpRequests={selectedDetail?.followUpRequests || []}
@@ -384,11 +446,7 @@ function StaffDashboard({
             t={t}
             onSendResponse={handleSendResponse}
             onUpdateStatus={handleStatusUpdate}
-            onSelectRequest={(reqItem) => {
-              setSelectedRequestId(reqItem.id);
-              setSendError("");
-              setActionSuccess("");
-            }}
+            onSelectRequest={selectRequestAndFocusActions}
           />
         </div>
       </main>
