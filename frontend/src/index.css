@@ -1580,6 +1580,41 @@ html[data-a11y-motor="on"] .request-card {
   }
 }
 
+.selected-needs-summary {
+  margin-top: 18px;
+  padding: 14px 16px;
+  border-radius: var(--ss-radius-md);
+  background: var(--ss-teal-soft);
+  border: 1px solid var(--ss-teal-border);
+  color: var(--ss-navy-950);
+  text-align: left;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.selected-needs-summary ul {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.selected-needs-summary li {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--ss-surface);
+  border: 1px solid var(--ss-teal-border);
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ss-navy-950);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 html,
 body {
   max-width: 100%;

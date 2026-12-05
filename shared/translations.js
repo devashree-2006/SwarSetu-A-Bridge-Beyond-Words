@@ -297,7 +297,25 @@ export const UI_TRANSLATIONS = {
       caregiverPrefixLabel: "Assisted by caregiver",
       captionLabel: "Visual Caption",
       allModesActiveNote:
-        "Combined Accessibility Active: all four disability supports enabled together — visual instructions, captions, keyboard/switch navigation, extra-large targets, and touch/typing communication without mandatory voice."
+        "Combined Accessibility Active: all four disability supports enabled together — visual instructions, captions, keyboard/switch navigation, extra-large targets, and touch/typing communication without mandatory voice.",
+      onboardingNeedsQuestion:
+        "What kind of assistance would make using SwarSetu easier for you?",
+      optMultipleTitle: "Multiple accessibility needs",
+      optMultipleDesc:
+        "Select two or more vision, hearing, speech, motor, or caregiver options together",
+      optPreferNotTitle: "Prefer not to specify",
+      optPreferNotDesc: "Continue in standard mode without special accessibility presets",
+      speakYourChoice: "Speak your choice",
+      readOptionsAgain: "Repeat Options",
+      recognizedChoicesLabel: "Selected assistance",
+      onboardingVoiceHint:
+        "Say one or more options (for example: Vision, Hearing, Speech, Motor, Multiple, Caregiver, or Prefer not to specify), or say Continue.",
+      onboardingConfirmTitle: "Confirm your accessibility choices",
+      onboardingConfirmHint:
+        "Review your selected assistance options before opening the main communication screen. Say Continue to proceed or Edit to make changes.",
+      onboardingConfirmSpokenPrefix: "You have selected",
+      editChoicesButton: "Edit",
+      standardModeSummary: "Standard mode (Prefer not to specify)"
     },
     staff: {
       brandTitle: "SwarSetu",
@@ -686,7 +704,25 @@ export const UI_TRANSLATIONS = {
       caregiverPrefixLabel: "देखभालकर्ता की सहायता से",
       captionLabel: "दृश्य कैप्शन",
       allModesActiveNote:
-        "संयुक्त सुगम्यता सक्रिय: सभी चार दिव्यांगता सहायता एक साथ चालू हैं — दृश्य निर्देश, कैप्शन, कीबोर्ड नेविगेशन, बड़े बटन और बिना अनिवार्य आवाज़ के लिखने/टच की सुविधा।"
+        "संयुक्त सुगम्यता सक्रिय: सभी चार दिव्यांगता सहायता एक साथ चालू हैं — दृश्य निर्देश, कैप्शन, कीबोर्ड नेविगेशन, बड़े बटन और बिना अनिवार्य आवाज़ के लिखने/टच की सुविधा।",
+      onboardingNeedsQuestion:
+        "किस प्रकार की सहायता से आपके लिए स्वरसेतु का उपयोग करना आसान होगा?",
+      optMultipleTitle: "एक से अधिक सुगम्यता ज़रूरतें",
+      optMultipleDesc:
+        "दृष्टि, श्रवण, वाक्, मोटर या देखभालकर्ता सहायता को एक साथ चुनें",
+      optPreferNotTitle: "बताना नहीं चाहते",
+      optPreferNotDesc: "विशेष सुगम्यता सेटिंग्स के बिना सामान्य मोड में आगे बढ़ें",
+      speakYourChoice: "अपनी पसंद बोलें",
+      readOptionsAgain: "विकल्प दोबारा सुनें",
+      recognizedChoicesLabel: "चुनी गई सहायता",
+      onboardingVoiceHint:
+        "एक या अधिक विकल्प बोलें (जैसे: दृष्टि, श्रवण, वाक्, मोटर, एक से अधिक, देखभालकर्ता, या बताना नहीं चाहते), या जारी रखें बोलें।",
+      onboardingConfirmTitle: "अपनी सुगम्यता पसंद की पुष्टि करें",
+      onboardingConfirmHint:
+        "मुख्य संवाद स्क्रीन खोलने से पहले अपनी चुनी हुई सहायता की जांच करें। आगे बढ़ने के लिए जारी रखें या बदलने के लिए संपादित करें बोलें।",
+      onboardingConfirmSpokenPrefix: "आपने चुना है",
+      editChoicesButton: "संपादित करें",
+      standardModeSummary: "सामान्य मोड (बताना नहीं चाहते)"
     },
     staff: {
       brandTitle: "स्वरसेतु",
@@ -1075,7 +1111,25 @@ export const UI_TRANSLATIONS = {
       caregiverPrefixLabel: "ಆರೈಕೆದಾರರ ಸಹಾಯದಿಂದ",
       captionLabel: "ದೃಶ್ಯ ಶೀರ್ಷಿಕೆ (ಕ್ಯಾಪ್ಶನ್)",
       allModesActiveNote:
-        "ಸಂಯೋಜಿತ ಪ್ರವೇಶಸಾಧ್ಯತೆ ಸಕ್ರಿಯ: ನಾಲ್ಕೂ ಅಂಗವೈಕಲ್ಯ ಬೆಂಬಲಗಳು ಒಟ್ಟಿಗೆ ಸಕ್ರಿಯವಾಗಿವೆ — ದೃಶ್ಯ ಸೂಚನೆಗಳು, ಶೀರ್ಷಿಕೆಗಳು, ಕೀಬೋರ್ಡ್ ಸಂಚರಣೆ, ದೊಡ್ಡ ಗುರಿಗಳು ಮತ್ತು ಕಡ್ಡಾಯ ಧ್ವನಿಯಿಲ್ಲದೆ ಟಚ್/ಟೈಪಿಂಗ್ ಸಂವಹನ."
+        "ಸಂಯೋಜಿತ ಪ್ರವೇಶಸಾಧ್ಯತೆ ಸಕ್ರಿಯ: ನಾಲ್ಕೂ ಅಂಗವೈಕಲ್ಯ ಬೆಂಬಲಗಳು ಒಟ್ಟಿಗೆ ಸಕ್ರಿಯವಾಗಿವೆ — ದೃಶ್ಯ ಸೂಚನೆಗಳು, ಶೀರ್ಷಿಕೆಗಳು, ಕೀಬೋರ್ಡ್ ಸಂಚರಣೆ, ದೊಡ್ಡ ಗುರಿಗಳು ಮತ್ತು ಕಡ್ಡಾಯ ಧ್ವನಿಯಿಲ್ಲದೆ ಟಚ್/ಟೈಪಿಂಗ್ ಸಂವಹನ.",
+      onboardingNeedsQuestion:
+        "ಯಾವ ರೀತಿಯ ಸಹಾಯವು ನಿಮಗೆ ಸ್ವರಸೇತುವನ್ನು ಬಳಸುವುದನ್ನು ಸುಲಭಗೊಳಿಸುತ್ತದೆ?",
+      optMultipleTitle: "ಬಹು ಪ್ರವೇಶಸಾಧ್ಯತೆ ಅಗತ್ಯಗಳು",
+      optMultipleDesc:
+        "ದೃಷ್ಟಿ, ಶ್ರವಣ, ಮಾತು, ಮೋಟಾರ್ ಅಥವಾ ಆರೈಕೆದಾರರ ಸಹಾಯಗಳನ್ನು ಒಟ್ಟಿಗೆ ಆರಿಸಿ",
+      optPreferNotTitle: "ತಿಳಿಸಲು ಇಷ್ಟವಿಲ್ಲ",
+      optPreferNotDesc: "ವಿಶೇಷ ಪ್ರವೇಶಸಾಧ್ಯತೆ ಸೆಟ್ಟಿಂಗ್‌ಗಳಿಲ್ಲದೆ ಸಾಮಾನ್ಯ ವಿಧಾನದಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ",
+      speakYourChoice: "ನಿಮ್ಮ ಆಯ್ಕೆಯನ್ನು ಹೇಳಿ",
+      readOptionsAgain: "ಆಯ್ಕೆಗಳನ್ನು ಮತ್ತೆ ಕೇಳಿ",
+      recognizedChoicesLabel: "ಆಯ್ಕೆಮಾಡಿದ ಸಹಾಯ",
+      onboardingVoiceHint:
+        "ಒಂದು ಅಥವಾ ಹೆಚ್ಚು ಆಯ್ಕೆಗಳನ್ನು ಹೇಳಿ (ಉದಾಹರಣೆಗೆ: ದೃಷ್ಟಿ, ಶ್ರವಣ, ಮಾತು, ಮೋಟಾರ್, ಬಹು ಅಗತ್ಯಗಳು, ಆರೈಕೆದಾರ, ಅಥವಾ ತಿಳಿಸಲು ಇಷ್ಟವಿಲ್ಲ), ಅಥವಾ ಮುಂದುವರಿಸಿ ಎಂದು ಹೇಳಿ.",
+      onboardingConfirmTitle: "ನಿಮ್ಮ ಪ್ರವೇಶಸಾಧ್ಯತೆ ಆಯ್ಕೆಗಳನ್ನು ದೃಢೀಕರಿಸಿ",
+      onboardingConfirmHint:
+        "ಮುಖ್ಯ ಸಂವಹನ ಪರದೆಗೆ ಹೋಗುವ ಮೊದಲು ನಿಮ್ಮ ಆಯ್ಕೆಗಳನ್ನು ಪರಿಶೀಲಿಸಿ. ಮುಂದುವರಿಯಲು ಮುಂದುವರಿಸಿ ಅಥವಾ ಬದಲಾಯಿಸಲು ತಿದ್ದುಪಡಿ ಮಾಡಿ ಎಂದು ಹೇಳಿ.",
+      onboardingConfirmSpokenPrefix: "ನೀವು ಆಯ್ಕೆಮಾಡಿದ್ದೀರಿ",
+      editChoicesButton: "ತಿದ್ದುಪಡಿ ಮಾಡಿ",
+      standardModeSummary: "ಸಾಮಾನ್ಯ ವಿಧಾನ (ತಿಳಿಸಲು ಇಷ್ಟವಿಲ್ಲ)"
     },
     staff: {
       brandTitle: "ಸ್ವರಸೇತು",

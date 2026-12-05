@@ -187,6 +187,8 @@ html[data-a11y-contrast="high"] body :is(
   .language-voice-box,
   .caption-banner,
   .caregiver-assist-box,
+  .selected-needs-summary,
+  .selected-needs-summary li,
   .home-primary-card,
   .home-primary-icon,
   .home-secondary-section,

@@ -27,6 +27,7 @@ export const LANGUAGES = SUPPORTED_LANGUAGES.map(item => ({
 export const DEFAULT_PREFERENCES = {
   language: "en",
   languageSelected: false,
+  onboardingStep: "language",
   fontScale: 1,
   highContrast: false,
   reduceMotion: false,
@@ -36,6 +37,8 @@ export const DEFAULT_PREFERENCES = {
   hearingMode: false,
   motorMode: false,
   caregiverMode: false,
+  multipleNeeds: false,
+  preferNotToSpecify: false,
   micConsentGiven: false,
   onboardingCompleted: false
 };
@@ -51,15 +54,27 @@ export function sanitizePreferences(raw) {
     : DEFAULT_PREFERENCES.fontScale;
 
   const onboardingDone = Boolean(raw.onboardingCompleted);
+  const langSelected =
+    typeof raw.languageSelected === "boolean"
+      ? raw.languageSelected
+      : onboardingDone;
+  const rawStep = raw.onboardingStep;
+  const onboardingStep = onboardingDone
+    ? "done"
+    : ["language", "needs", "confirm"].includes(rawStep)
+      ? rawStep === "language" && langSelected
+        ? "needs"
+        : rawStep
+      : langSelected
+        ? "needs"
+        : "language";
 
   return {
     language: ["en", "hi", "kn"].includes(raw.language)
       ? raw.language
       : DEFAULT_PREFERENCES.language,
-    languageSelected:
-      typeof raw.languageSelected === "boolean"
-        ? raw.languageSelected
-        : onboardingDone,
+    languageSelected: langSelected,
+    onboardingStep,
     fontScale: clampedScale,
     highContrast: Boolean(raw.highContrast),
     reduceMotion: Boolean(raw.reduceMotion),
@@ -69,6 +84,8 @@ export function sanitizePreferences(raw) {
     hearingMode: Boolean(raw.hearingMode),
     motorMode: Boolean(raw.motorMode),
     caregiverMode: Boolean(raw.caregiverMode),
+    multipleNeeds: Boolean(raw.multipleNeeds),
+    preferNotToSpecify: Boolean(raw.preferNotToSpecify),
     micConsentGiven: Boolean(raw.micConsentGiven),
     onboardingCompleted: onboardingDone
   };
@@ -165,6 +182,7 @@ export function AccessibilityProvider({ children }) {
   const {
     language,
     languageSelected,
+    onboardingStep,
     fontScale,
     highContrast,
     reduceMotion,
@@ -174,6 +192,8 @@ export function AccessibilityProvider({ children }) {
     hearingMode,
     motorMode,
     caregiverMode,
+    multipleNeeds,
+    preferNotToSpecify,
     micConsentGiven,
     onboardingCompleted
   } = preferences;
@@ -186,6 +206,24 @@ export function AccessibilityProvider({ children }) {
       };
       if (key === "language") {
         next.languageSelected = true;
+        if (!prev.onboardingCompleted && prev.onboardingStep === "language") {
+          next.onboardingStep = "needs";
+        }
+      }
+      if (key === "preferNotToSpecify" && value === true) {
+        next.audioAssistance = false;
+        next.hearingMode = false;
+        next.speechMode = false;
+        next.motorMode = false;
+        next.caregiverMode = false;
+        next.multipleNeeds = false;
+        next.voiceControls = false;
+      }
+      if (
+        ["audioAssistance", "hearingMode", "speechMode", "motorMode", "caregiverMode", "multipleNeeds"].includes(key) &&
+        value === true
+      ) {
+        next.preferNotToSpecify = false;
       }
       if (key === "speechMode" && value === true) {
         next.voiceControls = false;
@@ -195,7 +233,6 @@ export function AccessibilityProvider({ children }) {
       }
       if (key === "motorMode" && value === true && !prev.speechMode) {
         next.voiceControls = true;
-        next.micConsentGiven = true;
         if (!prev.hearingMode) {
           next.audioAssistance = true;
         }
@@ -210,6 +247,7 @@ export function AccessibilityProvider({ children }) {
         ...prev,
         ...overrides,
         languageSelected: true,
+        onboardingStep: "done",
         onboardingCompleted: true
       })
     );
@@ -219,6 +257,7 @@ export function AccessibilityProvider({ children }) {
     setPreferences(prev => ({
       ...prev,
       languageSelected: false,
+      onboardingStep: "language",
       onboardingCompleted: false
     }));
   }, []);
@@ -871,6 +910,8 @@ export function AccessibilityProvider({ children }) {
   const value = useMemo(() => ({
     language,
     languageSelected,
+    onboardingStep,
+    setOnboardingStep: value => updatePreference("onboardingStep", value),
     setLanguage: value => updatePreference("language", value),
     fontScale,
     increaseText,
@@ -891,6 +932,10 @@ export function AccessibilityProvider({ children }) {
     setMotorMode: value => updatePreference("motorMode", value),
     caregiverMode,
     setCaregiverMode: value => updatePreference("caregiverMode", value),
+    multipleNeeds,
+    setMultipleNeeds: value => updatePreference("multipleNeeds", value),
+    preferNotToSpecify,
+    setPreferNotToSpecify: value => updatePreference("preferNotToSpecify", value),
     micConsentGiven,
     setMicConsentGiven: value => updatePreference("micConsentGiven", value),
     micPermissionState,
